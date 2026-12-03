@@ -369,8 +369,11 @@ const ReviewPage = () => {
 
     if (loading || (!isComplete && !formData)) {
         return (
-            <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-8">
-                Loading pending artifacts...
+            <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+                <div className="max-w-4xl mx-auto bg-white rounded-lg border border-gray-200 shadow-sm p-12 flex flex-col items-center justify-center gap-3">
+                    <progress aria-label="Loading pending artifacts" className="loading-spinner" />
+                    <p className="text-sm font-medium text-gray-600">Loading pending artifacts...</p>
+                </div>
             </main>
         );
     }
@@ -415,14 +418,17 @@ const ReviewPage = () => {
         )
     );
 
+    const inputClass =
+        'mt-1 w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600';
+
     return (
         <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 py-8 px-4">
             <div className="w-full max-w-4xl mx-auto pb-8">
                 <div className="w-full flex justify-between items-end mb-6">
                     <div>
-                        <h1 className="text-3xl font-bold text-gray-800">Review Queue</h1>
+                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Review Queue</h1>
                         {!isComplete && (
-                            <p className="text-gray-500 mt-2">
+                            <p className="text-sm text-gray-500 mt-1 tabular-nums">
                                 Item {currentIndex + 1} of {pendingArtifacts.length}
                             </p>
                         )}
@@ -430,7 +436,7 @@ const ReviewPage = () => {
 
                     {/* Undo Stack UI */}
                     {undoStack.length > 0 && (
-                        <div className="bg-white p-3 rounded shadow-sm border text-sm">
+                        <div className="bg-white p-3 rounded-lg shadow-sm border border-gray-200 text-sm">
                             <strong className="text-gray-700 block mb-2">Recently Denied:</strong>
                             <ul className="space-y-1">
                                 {undoStack.map((item) => (
@@ -439,7 +445,7 @@ const ReviewPage = () => {
                                         <button
                                             type="button"
                                             onClick={() => handleUndo(item)}
-                                            className="text-blue-600 hover:text-blue-800 font-semibold"
+                                            className="px-2 py-0.5 rounded text-blue-700 hover:text-blue-900 hover:bg-blue-50 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                             disabled={processing}
                                         >
                                             Undo
@@ -460,7 +466,7 @@ const ReviewPage = () => {
                         <button
                             type="button"
                             onClick={fetchPending}
-                            className="px-3 py-1 text-xs font-semibold text-red-800 bg-white border border-red-300 rounded hover:bg-red-100"
+                            className="px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-300 rounded-lg hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                         >
                             Retry
                         </button>
@@ -486,21 +492,21 @@ const ReviewPage = () => {
                 />
 
                 {isComplete ? (
-                    <div className="bg-white p-12 text-center rounded shadow w-full border">
-                        <h2 className="text-2xl font-bold text-gray-700 mb-4">Queue Empty!</h2>
-                        <p className="text-gray-500">You have reviewed all pending artifacts.</p>
+                    <div className="bg-white p-12 text-center rounded-lg shadow-sm w-full border border-gray-200 space-y-3">
+                        <h2 className="text-2xl font-bold text-gray-900">Queue Empty!</h2>
+                        <p className="text-sm text-gray-500">You have reviewed all pending artifacts.</p>
                         <button
                             type="button"
                             onClick={fetchPending}
-                            className="mt-6 px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+                            className="mt-3 px-6 py-2.5 text-sm font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         >
                             Refresh Queue
                         </button>
                     </div>
                 ) : (
-                    <div className="bg-white shadow rounded-lg w-full overflow-hidden border">
+                    <div className="bg-white shadow-sm rounded-lg w-full overflow-hidden border border-gray-200">
                         {/* Visualizer & Images */}
-                        <div className="bg-gray-100 p-4 border-b space-y-3">
+                        <div className="bg-gray-100 p-4 border-b border-gray-200 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                                     Artifact Images ({currentImages.length})
@@ -515,7 +521,7 @@ const ReviewPage = () => {
                                         <button
                                             type="button"
                                             onClick={() => recoverImagesForObject(currentObj)}
-                                            className="px-3 py-1 text-xs font-medium text-blue-700 bg-white border border-blue-200 rounded hover:bg-blue-50"
+                                            className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         >
                                             Retry Image Fetch
                                         </button>
@@ -546,7 +552,7 @@ const ReviewPage = () => {
                                                             setLightboxOpen(true);
                                                         }}
                                                         aria-label={`Inspect ${currentObj.object_type || 'artifact'} image ${idx + 1}`}
-                                                        className="block w-full bg-gray-100 cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                        className="block w-full bg-gray-100 cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
                                                     >
                                                         <img
                                                             src={rawUrl}
@@ -606,47 +612,47 @@ const ReviewPage = () => {
                             <form className="space-y-4">
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Type</label>
-                                        <input type="text" name="object_type" value={formData.object_type} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-type" className="block text-sm font-medium text-gray-700">Type</label>
+                                        <input id="review-type" type="text" name="object_type" value={formData.object_type} onChange={handleChange} className={inputClass} />
                                     </div>
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Inventory Number</label>
-                                        <input type="text" name="inventory_number" value={formData.inventory_number} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-inventory-number" className="block text-sm font-medium text-gray-700">Inventory Number</label>
+                                        <input id="review-inventory-number" type="text" name="inventory_number" value={formData.inventory_number} onChange={handleChange} className={inputClass} />
                                     </div>
 
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Material</label>
-                                        <input type="text" name="material" value={formData.material} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-material" className="block text-sm font-medium text-gray-700">Material</label>
+                                        <input id="review-material" type="text" name="material" value={formData.material} onChange={handleChange} className={inputClass} />
                                     </div>
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Findspot</label>
-                                        <input type="text" name="findspot" value={formData.findspot} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-findspot" className="block text-sm font-medium text-gray-700">Findspot</label>
+                                        <input id="review-findspot" type="text" name="findspot" value={formData.findspot} onChange={handleChange} className={inputClass} />
                                     </div>
                                     <div className="md:col-span-2">
-                                        <label className="block text-sm font-medium text-gray-700">Present Location (Collection)</label>
-                                        <input type="text" name="present_location" value={formData.present_location} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-present-location" className="block text-sm font-medium text-gray-700">Present Location (Collection)</label>
+                                        <input id="review-present-location" type="text" name="present_location" value={formData.present_location} onChange={handleChange} className={inputClass} />
                                     </div>
 
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Date Display</label>
-                                        <input type="text" name="date_display" value={formData.date_display} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                        <label htmlFor="review-date-display" className="block text-sm font-medium text-gray-700">Date Display</label>
+                                        <input id="review-date-display" type="text" name="date_display" value={formData.date_display} onChange={handleChange} className={inputClass} />
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-2">
+                                    <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                            <label className="block text-sm font-medium text-gray-700">Start Year</label>
-                                            <input type="number" name="date_start" value={formData.date_start} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                            <label htmlFor="review-date-start" className="block text-sm font-medium text-gray-700">Start Year</label>
+                                            <input id="review-date-start" type="number" name="date_start" value={formData.date_start} onChange={handleChange} className={inputClass} />
                                         </div>
                                         <div>
-                                            <label className="block text-sm font-medium text-gray-700">End Year</label>
-                                            <input type="number" name="date_end" value={formData.date_end} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                                            <label htmlFor="review-date-end" className="block text-sm font-medium text-gray-700">End Year</label>
+                                            <input id="review-date-end" type="number" name="date_end" value={formData.date_end} onChange={handleChange} className={inputClass} />
                                         </div>
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700">Description</label>
-                                    <textarea name="description" value={formData.description} onChange={handleChange} rows="3" className="mt-1 w-full p-2 border rounded"></textarea>
+                                    <label htmlFor="review-description" className="block text-sm font-medium text-gray-700">Description</label>
+                                    <textarea id="review-description" name="description" value={formData.description} onChange={handleChange} rows="3" className={inputClass}></textarea>
                                 </div>
                             </form>
                         </div>
@@ -739,14 +745,14 @@ const ReviewPage = () => {
                         )}
 
                         {/* Action Bar */}
-                        <div className="bg-gray-50 border-t p-4 flex flex-wrap justify-between items-center gap-4 px-6">
+                        <div className="bg-gray-50 border-t border-gray-200 p-4 flex flex-wrap justify-between items-center gap-4 px-6">
                             <p className="text-gray-500 text-xs sm:text-sm">
                                 Press{' '}
-                                <kbd className="px-1.5 py-0.5 text-[11px] font-mono font-semibold bg-white text-gray-800 border border-gray-300 rounded">
+                                <kbd className="px-1.5 py-0.5 text-[11px] font-mono font-semibold bg-white text-gray-800 border border-gray-300 rounded-md shadow-2xs">
                                     ?
                                 </kbd>{' '}
                                 for all shortcuts ·{' '}
-                                <kbd className="px-1.5 py-0.5 text-[11px] font-mono font-semibold bg-white text-gray-800 border border-gray-300 rounded">
+                                <kbd className="px-1.5 py-0.5 text-[11px] font-mono font-semibold bg-white text-gray-800 border border-gray-300 rounded-md shadow-2xs">
                                     Esc
                                 </kbd>{' '}
                                 to exit text field
@@ -758,10 +764,10 @@ const ReviewPage = () => {
                                     onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
                                     disabled={processing || currentIndex === 0}
                                     aria-keyshortcuts="ArrowLeft p"
-                                    className="px-4 py-2 border hover:bg-gray-100 text-gray-700 rounded font-medium disabled:opacity-50 inline-flex items-center gap-1.5"
+                                    className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-medium shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                 >
                                     <span>Previous</span>
-                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-white text-gray-500 border border-gray-300 rounded">
+                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-gray-50 text-gray-500 border border-gray-300 rounded">
                                         ←
                                     </kbd>
                                 </button>
@@ -770,10 +776,10 @@ const ReviewPage = () => {
                                     onClick={() => processAction('deny')}
                                     disabled={processing}
                                     aria-keyshortcuts="d Delete Backspace"
-                                    className="px-5 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded font-medium disabled:opacity-50 inline-flex items-center gap-1.5"
+                                    className="px-5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-medium transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                                 >
                                     <span>Deny</span>
-                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-red-50 text-red-700 border border-red-200 rounded">
+                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-white text-red-700 border border-red-200 rounded">
                                         D
                                     </kbd>
                                 </button>
@@ -782,10 +788,10 @@ const ReviewPage = () => {
                                     onClick={() => processAction('skip')}
                                     disabled={processing}
                                     aria-keyshortcuts="s Enter ArrowRight"
-                                    className="px-5 py-2 border hover:bg-gray-100 text-gray-700 rounded font-medium disabled:opacity-50 inline-flex items-center gap-1.5"
+                                    className="px-5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-medium shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                 >
                                     <span>Skip</span>
-                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-white text-gray-500 border border-gray-300 rounded">
+                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-gray-50 text-gray-500 border border-gray-300 rounded">
                                         S
                                     </kbd>
                                 </button>
@@ -794,10 +800,10 @@ const ReviewPage = () => {
                                     onClick={() => processAction('accept')}
                                     disabled={processing}
                                     aria-keyshortcuts="a Space"
-                                    className="px-5 py-2 bg-green-600 hover:bg-green-700 text-white rounded font-medium disabled:opacity-50 inline-flex items-center gap-1.5"
+                                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold shadow-sm transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                                 >
                                     <span>Accept</span>
-                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-green-700 text-green-50 border border-green-500 rounded">
+                                    <kbd aria-hidden="true" className="px-1 py-0.5 text-[10px] font-mono bg-emerald-700 text-emerald-50 border border-emerald-500 rounded">
                                         A
                                     </kbd>
                                 </button>

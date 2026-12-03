@@ -22,11 +22,15 @@ const LoginPage = () => {
     };
 
     return (
-        <div className="flex items-center justify-center min-h-[calc(100vh-200px)]">
-            <div className="w-full max-w-md p-8 space-y-6 bg-white rounded shadow-md border border-gray-200">
-                <h2 className="text-2xl font-bold text-center text-gray-800">Admin Login</h2>
-                {error && <div className="p-3 text-sm text-red-700 bg-red-100 rounded">{error}</div>}
-                
+        <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6 flex items-center justify-center">
+            <div className="w-full max-w-md p-8 space-y-6 bg-white rounded-lg shadow-sm border border-gray-200">
+                <h1 className="text-2xl font-bold text-center text-gray-900 tracking-tight">Admin Login</h1>
+                {error && (
+                    <div role="alert" className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+                        {error}
+                    </div>
+                )}
+
                 <form className="space-y-4" onSubmit={handleSubmit}>
                     {/* Anti-bot honeypot field (hidden from legitimate users) */}
                     <div style={{ display: 'none' }} aria-hidden="true">
@@ -43,34 +47,42 @@ const LoginPage = () => {
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-gray-700">Username or Email</label>
+                        <label htmlFor="login-username" className="block text-sm font-medium text-gray-700 mb-1">
+                            Username or Email
+                        </label>
                         <input
+                            id="login-username"
                             type="text"
+                            autoComplete="username"
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
                             required
-                            className="w-full px-3 py-2 mt-1 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                         />
                     </div>
                     <div>
-                        <label className="block text-sm font-medium text-gray-700">Password</label>
+                        <label htmlFor="login-password" className="block text-sm font-medium text-gray-700 mb-1">
+                            Password
+                        </label>
                         <input
+                            id="login-password"
                             type="password"
+                            autoComplete="current-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             required
-                            className="w-full px-3 py-2 mt-1 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                         />
                     </div>
                     <button
                         type="submit"
-                        className="w-full px-4 py-2 font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
                         Login
                     </button>
                 </form>
             </div>
-        </div>
+        </main>
     );
 };
 

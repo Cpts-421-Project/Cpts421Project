@@ -222,245 +222,290 @@ const EditObjectPage = () => {
         }
     };
 
-    if (loading) return <div className="p-8">Loading...</div>;
+    if (loading) {
+        return (
+            <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+                <div className="max-w-4xl mx-auto bg-white rounded-lg border border-gray-200 shadow-sm p-12 flex flex-col items-center justify-center gap-3">
+                    <progress aria-label="Loading artifact form" className="loading-spinner" />
+                    <p className="text-sm font-medium text-gray-600">Loading...</p>
+                </div>
+            </main>
+        );
+    }
+
+    const inputClass =
+        'mt-1 w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600';
+    const compactInputClass =
+        'mt-0.5 w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg text-xs text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600';
 
     return (
-        <div className="max-w-4xl mx-auto p-4 overflow-y-auto">
-            <h1 className="text-3xl font-bold mb-6">{isEditMode ? 'Edit Artifact' : 'Add New Artifact'}</h1>
-            {error && <div className="p-4 mb-6 bg-red-100 text-red-700 rounded">{error}</div>}
-            
-            <form onSubmit={handleSubmit} className="space-y-6 bg-white p-6 shadow rounded border border-gray-100">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Object Type *</label>
-                        <input required type="text" name="object_type" value={formData.object_type} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Roundel with gold-glass" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Inventory Number</label>
-                        <input type="text" name="inventory_number" value={formData.inventory_number} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Present Location (Museum / Collection)</label>
-                        <input type="text" name="present_location" value={formData.present_location} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Museo Biblioteca Apostolica Vaticana, Vatican City" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Material / Materials</label>
-                        <input type="text" name="material" value={formData.material} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Gold-glass, Clay" />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Findspot (Geographic Location)</label>
-                        <input type="text" name="findspot" value={formData.findspot} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Rome" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Production Location (if suggested)</label>
-                        <input type="text" name="production_location" value={formData.production_location} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Group (e.g., Hoard / Treasure)</label>
-                        <input type="text" name="object_group" value={formData.object_group} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Fragment / Complete Object</label>
-                        <input type="text" name="completeness" value={formData.completeness} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Fragmentary, broken at the edges" />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Date Assigned *</label>
-                        <input required type="text" name="date_display" value={formData.date_display} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. c. 4th century CE" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Start Year *</label>
-                            <input required type="number" name="date_start" value={formData.date_start} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">End Year *</label>
-                            <input required type="number" name="date_end" value={formData.date_end} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="block text-sm font-medium text-gray-700">Basis / Discussion of Date</label>
-                        <input type="text" name="date_basis" value={formData.date_basis} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Latitude</label>
-                        <input type="number" step="any" name="latitude" value={formData.latitude} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Longitude</label>
-                        <input type="number" step="any" name="longitude" value={formData.longitude} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                    </div>
+        <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+            <div className="max-w-4xl mx-auto space-y-6 pb-8">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+                        {isEditMode ? 'Edit Artifact' : 'Add New Artifact'}
+                    </h1>
                 </div>
 
-                {/* Dimensions & Weight */}
-                <div className="border-t pt-4">
-                    <h2 className="text-lg font-semibold mb-3">Dimensions &amp; Weight</h2>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Height</label>
-                            <input type="number" step="any" name="height" value={formData.height} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Width</label>
-                            <input type="number" step="any" name="width" value={formData.width} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Depth</label>
-                            <input type="number" step="any" name="depth" value={formData.depth} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Unit</label>
-                            <input type="text" name="unit" value={formData.unit} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="cm" />
-                        </div>
+                {error && (
+                    <div role="alert" className="p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+                        {error}
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Dimensions Note</label>
-                            <input type="text" name="dimensions_display" value={formData.dimensions_display} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. Diam. 10.2 cm" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Weight</label>
-                            <input type="text" name="weight" value={formData.weight} onChange={handleChange} className="mt-1 w-full p-2 border rounded" placeholder="e.g. 45 g" />
-                        </div>
-                    </div>
-                </div>
+                )}
 
-                {/* Inscriptions */}
-                <div className="border-t pt-4">
-                    <h2 className="text-lg font-semibold mb-3">Inscriptions</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <form onSubmit={handleSubmit} className="space-y-6 bg-white p-6 shadow-sm rounded-lg border border-gray-200">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label className="block text-sm font-medium text-gray-700">Inscription Present?</label>
-                            <select name="inscription_present" value={formData.inscription_present} onChange={handleChange} className="mt-1 w-full p-2 border rounded bg-white">
-                                <option value="">Not recorded</option>
-                                <option value="true">Yes</option>
-                                <option value="false">No</option>
-                            </select>
+                            <label htmlFor="edit-object-type" className="block text-sm font-medium text-gray-700">Object Type *</label>
+                            <input id="edit-object-type" required type="text" name="object_type" value={formData.object_type} onChange={handleChange} className={inputClass} placeholder="e.g. Roundel with gold-glass" />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium text-gray-700">Inscription 1</label>
-                            <input type="text" name="inscription_1" value={formData.inscription_1} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
+                            <label htmlFor="edit-inventory-number" className="block text-sm font-medium text-gray-700">Inventory Number</label>
+                            <input id="edit-inventory-number" type="text" name="inventory_number" value={formData.inventory_number} onChange={handleChange} className={inputClass} />
                         </div>
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700">Inscription 2</label>
-                            <input type="text" name="inscription_2" value={formData.inscription_2} onChange={handleChange} className="mt-1 w-full p-2 border rounded" />
-                        </div>
-                    </div>
-                </div>
 
-                {/* Narrative, Caption & Publications */}
-                <div className="border-t pt-4 space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Description</label>
-                        <textarea name="description" value={formData.description} onChange={handleChange} rows="3" className="mt-1 w-full p-2 border rounded"></textarea>
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Custom Caption Override (leave blank to auto-assemble)</label>
-                        <textarea name="caption" value={formData.caption} onChange={handleChange} rows="2" className="mt-1 w-full p-2 border rounded"></textarea>
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Image Discussions / Publications</label>
-                        <textarea name="publications" value={formData.publications} onChange={handleChange} rows="2" className="mt-1 w-full p-2 border rounded"></textarea>
-                    </div>
-                </div>
+                        <div>
+                            <label htmlFor="edit-present-location" className="block text-sm font-medium text-gray-700">Present Location (Museum / Collection)</label>
+                            <input id="edit-present-location" type="text" name="present_location" value={formData.present_location} onChange={handleChange} className={inputClass} placeholder="e.g. Museo Biblioteca Apostolica Vaticana, Vatican City" />
+                        </div>
+                        <div>
+                            <label htmlFor="edit-material" className="block text-sm font-medium text-gray-700">Material / Materials</label>
+                            <input id="edit-material" type="text" name="material" value={formData.material} onChange={handleChange} className={inputClass} placeholder="e.g. Gold-glass, Clay" />
+                        </div>
 
-                <div className="border-t pt-6">
-                    <h2 className="text-xl font-semibold mb-4">Images</h2>
-                    {existingImages.length > 0 && (
-                        <div className="mb-4 space-y-3">
-                            <p className="text-sm font-medium text-gray-700">Existing Images:</p>
-                            <div className="space-y-3">
-                                {existingImages.map((img, idx) => (
-                                    <div key={idx} className="flex flex-col sm:flex-row gap-4 p-3 border rounded bg-gray-50 relative">
-                                        <img
-                                            src={img.file_url || '/placeholder-artifact.svg'}
-                                            alt={`artifact ${idx + 1}`}
-                                            className="h-24 w-24 object-cover rounded shadow bg-white flex-shrink-0"
-                                        />
-                                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                            <div>
-                                                <label className="block text-gray-600">Drawing / Photo Type</label>
-                                                <input
-                                                    type="text"
-                                                    value={img.image_type || ''}
-                                                    onChange={(e) => handleExistingImageChange(idx, 'image_type', e.target.value)}
-                                                    className="mt-0.5 w-full p-1.5 border rounded bg-white"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-gray-600">View Type</label>
-                                                <input
-                                                    type="text"
-                                                    value={img.view_type || ''}
-                                                    onChange={(e) => handleExistingImageChange(idx, 'view_type', e.target.value)}
-                                                    className="mt-0.5 w-full p-1.5 border rounded bg-white"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-gray-600">Source Identifier #</label>
-                                                <input
-                                                    type="text"
-                                                    value={img.source_identifier || ''}
-                                                    onChange={(e) => handleExistingImageChange(idx, 'source_identifier', e.target.value)}
-                                                    className="mt-0.5 w-full p-1.5 border rounded bg-white"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-gray-600">Image Source (Chicago Citation)</label>
-                                                <input
-                                                    type="text"
-                                                    value={img.source_citation || ''}
-                                                    onChange={(e) => handleExistingImageChange(idx, 'source_citation', e.target.value)}
-                                                    className="mt-0.5 w-full p-1.5 border rounded bg-white"
-                                                />
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveExistingImage(idx)}
-                                            className="self-start bg-red-500 text-white rounded-full p-1 w-6 h-6 flex items-center justify-center shadow opacity-85 hover:opacity-100"
-                                            title="Remove image"
-                                        >
-                                            &times;
-                                        </button>
-                                    </div>
-                                ))}
+                        <div>
+                            <label htmlFor="edit-findspot" className="block text-sm font-medium text-gray-700">Findspot (Geographic Location)</label>
+                            <input id="edit-findspot" type="text" name="findspot" value={formData.findspot} onChange={handleChange} className={inputClass} placeholder="e.g. Rome" />
+                        </div>
+                        <div>
+                            <label htmlFor="edit-production-location" className="block text-sm font-medium text-gray-700">Production Location (if suggested)</label>
+                            <input id="edit-production-location" type="text" name="production_location" value={formData.production_location} onChange={handleChange} className={inputClass} />
+                        </div>
+
+                        <div>
+                            <label htmlFor="edit-object-group" className="block text-sm font-medium text-gray-700">Group (e.g., Hoard / Treasure)</label>
+                            <input id="edit-object-group" type="text" name="object_group" value={formData.object_group} onChange={handleChange} className={inputClass} />
+                        </div>
+                        <div>
+                            <label htmlFor="edit-completeness" className="block text-sm font-medium text-gray-700">Fragment / Complete Object</label>
+                            <input id="edit-completeness" type="text" name="completeness" value={formData.completeness} onChange={handleChange} className={inputClass} placeholder="e.g. Fragmentary, broken at the edges" />
+                        </div>
+
+                        <div>
+                            <label htmlFor="edit-date-display" className="block text-sm font-medium text-gray-700">Date Assigned *</label>
+                            <input id="edit-date-display" required type="text" name="date_display" value={formData.date_display} onChange={handleChange} className={inputClass} placeholder="e.g. c. 4th century CE" />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label htmlFor="edit-date-start" className="block text-sm font-medium text-gray-700">Start Year *</label>
+                                <input id="edit-date-start" required type="number" name="date_start" value={formData.date_start} onChange={handleChange} className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-date-end" className="block text-sm font-medium text-gray-700">End Year *</label>
+                                <input id="edit-date-end" required type="number" name="date_end" value={formData.date_end} onChange={handleChange} className={inputClass} />
                             </div>
                         </div>
-                    )}
-                    
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Upload New Images</label>
-                        <input
-                            type="file"
-                            multiple
-                            accept="image/*"
-                            onChange={handleFileChange}
-                            className="mt-1 block w-full text-sm text-gray-500
-                                file:mr-4 file:py-2 file:px-4
-                                file:rounded file:border-0
-                                file:text-sm file:font-semibold
-                                file:bg-blue-50 file:text-blue-700
-                                hover:file:bg-blue-100"
-                        />
-                    </div>
-                </div>
 
-                <div className="flex justify-end gap-4 border-t pt-4">
-                    <button type="button" onClick={() => navigate(-1)} className="px-4 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded">
-                        Cancel
-                    </button>
-                    <button type="submit" disabled={saving} className="px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded disabled:bg-blue-300 transition">
-                        {saving ? 'Saving...' : 'Save Artifact'}
-                    </button>
-                </div>
-            </form>
-        </div>
+                        <div className="md:col-span-2">
+                            <label htmlFor="edit-date-basis" className="block text-sm font-medium text-gray-700">Basis / Discussion of Date</label>
+                            <input id="edit-date-basis" type="text" name="date_basis" value={formData.date_basis} onChange={handleChange} className={inputClass} />
+                        </div>
+
+                        <div>
+                            <label htmlFor="edit-latitude" className="block text-sm font-medium text-gray-700">Latitude</label>
+                            <input id="edit-latitude" type="number" step="any" name="latitude" value={formData.latitude} onChange={handleChange} className={inputClass} />
+                        </div>
+                        <div>
+                            <label htmlFor="edit-longitude" className="block text-sm font-medium text-gray-700">Longitude</label>
+                            <input id="edit-longitude" type="number" step="any" name="longitude" value={formData.longitude} onChange={handleChange} className={inputClass} />
+                        </div>
+                    </div>
+
+                    {/* Dimensions & Weight */}
+                    <div className="border-t border-gray-200 pt-5">
+                        <h2 className="text-lg font-semibold text-gray-800 mb-3">Dimensions &amp; Weight</h2>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div>
+                                <label htmlFor="edit-height" className="block text-sm font-medium text-gray-700">Height</label>
+                                <input id="edit-height" type="number" step="any" name="height" value={formData.height} onChange={handleChange} className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-width" className="block text-sm font-medium text-gray-700">Width</label>
+                                <input id="edit-width" type="number" step="any" name="width" value={formData.width} onChange={handleChange} className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-depth" className="block text-sm font-medium text-gray-700">Depth</label>
+                                <input id="edit-depth" type="number" step="any" name="depth" value={formData.depth} onChange={handleChange} className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-unit" className="block text-sm font-medium text-gray-700">Unit</label>
+                                <input id="edit-unit" type="text" name="unit" value={formData.unit} onChange={handleChange} className={inputClass} placeholder="cm" />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                            <div>
+                                <label htmlFor="edit-dimensions-display" className="block text-sm font-medium text-gray-700">Dimensions Note</label>
+                                <input id="edit-dimensions-display" type="text" name="dimensions_display" value={formData.dimensions_display} onChange={handleChange} className={inputClass} placeholder="e.g. Diam. 10.2 cm" />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-weight" className="block text-sm font-medium text-gray-700">Weight</label>
+                                <input id="edit-weight" type="text" name="weight" value={formData.weight} onChange={handleChange} className={inputClass} placeholder="e.g. 45 g" />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Inscriptions */}
+                    <div className="border-t border-gray-200 pt-5">
+                        <h2 className="text-lg font-semibold text-gray-800 mb-3">Inscriptions</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label htmlFor="edit-inscription-present" className="block text-sm font-medium text-gray-700">Inscription Present?</label>
+                                <select id="edit-inscription-present" name="inscription_present" value={formData.inscription_present} onChange={handleChange} className={inputClass}>
+                                    <option value="">Not recorded</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label htmlFor="edit-inscription-1" className="block text-sm font-medium text-gray-700">Inscription 1</label>
+                                <input id="edit-inscription-1" type="text" name="inscription_1" value={formData.inscription_1} onChange={handleChange} className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="edit-inscription-2" className="block text-sm font-medium text-gray-700">Inscription 2</label>
+                                <input id="edit-inscription-2" type="text" name="inscription_2" value={formData.inscription_2} onChange={handleChange} className={inputClass} />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Narrative, Caption & Publications */}
+                    <div className="border-t border-gray-200 pt-5 space-y-4">
+                        <div>
+                            <label htmlFor="edit-description" className="block text-sm font-medium text-gray-700">Description</label>
+                            <textarea id="edit-description" name="description" value={formData.description} onChange={handleChange} rows="3" className={inputClass}></textarea>
+                        </div>
+                        <div>
+                            <label htmlFor="edit-caption" className="block text-sm font-medium text-gray-700">Custom Caption Override (leave blank to auto-assemble)</label>
+                            <textarea id="edit-caption" name="caption" value={formData.caption} onChange={handleChange} rows="2" className={inputClass}></textarea>
+                        </div>
+                        <div>
+                            <label htmlFor="edit-publications" className="block text-sm font-medium text-gray-700">Image Discussions / Publications</label>
+                            <textarea id="edit-publications" name="publications" value={formData.publications} onChange={handleChange} rows="2" className={inputClass}></textarea>
+                        </div>
+                    </div>
+
+                    <div className="border-t border-gray-200 pt-6">
+                        <h2 className="text-lg font-semibold text-gray-800 mb-4">Images</h2>
+                        {existingImages.length > 0 && (
+                            <div className="mb-4 space-y-3">
+                                <p className="text-sm font-medium text-gray-700">Existing Images:</p>
+                                <div className="space-y-3">
+                                    {existingImages.map((img, idx) => (
+                                        <div key={img.id ?? idx} className="flex flex-col sm:flex-row gap-4 p-4 border border-gray-200 rounded-lg bg-gray-50 relative">
+                                            <img
+                                                src={img.file_url || '/placeholder-artifact.svg'}
+                                                alt={`artifact ${idx + 1}`}
+                                                referrerPolicy="no-referrer"
+                                                onError={(e) => {
+                                                    e.target.onerror = null;
+                                                    e.target.src = '/placeholder-artifact.svg';
+                                                }}
+                                                className="h-24 w-24 object-cover rounded-lg border border-gray-200 shadow-2xs bg-white flex-shrink-0"
+                                            />
+                                            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                                <div>
+                                                    <label htmlFor={`existing-img-type-${idx}`} className="block text-gray-600 font-medium">Drawing / Photo Type</label>
+                                                    <input
+                                                        id={`existing-img-type-${idx}`}
+                                                        type="text"
+                                                        value={img.image_type || ''}
+                                                        onChange={(e) => handleExistingImageChange(idx, 'image_type', e.target.value)}
+                                                        className={compactInputClass}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor={`existing-img-view-${idx}`} className="block text-gray-600 font-medium">View Type</label>
+                                                    <input
+                                                        id={`existing-img-view-${idx}`}
+                                                        type="text"
+                                                        value={img.view_type || ''}
+                                                        onChange={(e) => handleExistingImageChange(idx, 'view_type', e.target.value)}
+                                                        className={compactInputClass}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor={`existing-img-source-id-${idx}`} className="block text-gray-600 font-medium">Source Identifier #</label>
+                                                    <input
+                                                        id={`existing-img-source-id-${idx}`}
+                                                        type="text"
+                                                        value={img.source_identifier || ''}
+                                                        onChange={(e) => handleExistingImageChange(idx, 'source_identifier', e.target.value)}
+                                                        className={compactInputClass}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor={`existing-img-citation-${idx}`} className="block text-gray-600 font-medium">Image Source (Chicago Citation)</label>
+                                                    <input
+                                                        id={`existing-img-citation-${idx}`}
+                                                        type="text"
+                                                        value={img.source_citation || ''}
+                                                        onChange={(e) => handleExistingImageChange(idx, 'source_citation', e.target.value)}
+                                                        className={compactInputClass}
+                                                    />
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveExistingImage(idx)}
+                                                aria-label={`Remove image ${idx + 1}`}
+                                                className="self-start inline-flex items-center justify-center min-w-6 min-h-6 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                                                title="Remove image"
+                                            >
+                                                &times;
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        <div>
+                            <label htmlFor="upload-new-images" className="block text-sm font-medium text-gray-700">Upload New Images</label>
+                            <input
+                                id="upload-new-images"
+                                type="file"
+                                multiple
+                                accept="image/*"
+                                onChange={handleFileChange}
+                                className="mt-1.5 block w-full text-sm text-gray-600
+                                    file:mr-4 file:py-2 file:px-4
+                                    file:rounded-lg file:border file:border-blue-200
+                                    file:text-sm file:font-semibold
+                                    file:bg-blue-50 file:text-blue-700
+                                    hover:file:bg-blue-100
+                                    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded-lg"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="flex justify-end gap-3 border-t border-gray-200 pt-5">
+                        <button
+                            type="button"
+                            onClick={() => navigate(-1)}
+                            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={saving}
+                            className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        >
+                            {saving ? 'Saving...' : 'Save Artifact'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </main>
     );
 };
 

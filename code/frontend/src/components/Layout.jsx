@@ -1,19 +1,33 @@
-import { Link, Outlet } from 'react-router-dom';
+import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+
+const CONTACT_EMAIL = 'hallie.meredith@wsu.edu';
+
+const navLinkClass = ({ isActive }) =>
+    `px-3 py-1.5 rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+        isActive
+            ? 'bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-200'
+            : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-gray-100'
+    }`;
 
 const Layout = () => {
     const { user, isAdmin, logout } = useAuth();
 
     return (
         <div className="flex h-screen flex-col">
-            <header className="shrink-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10 shadow-sm">
-                <div className="flex items-center space-x-8">
-                    <h1 className="text-xl font-bold text-gray-800">Academic Artifact Database</h1>
-                    <nav className="flex space-x-4">
-                        <Link to="/" className="text-gray-600 hover:text-blue-600 font-medium">Home</Link>
-                        <Link to="/search" className="text-gray-600 hover:text-blue-600 font-medium">Data Gallery</Link>
-                        <Link to="/map" className="text-gray-600 hover:text-blue-600 font-medium">Map View</Link>
+            <header className="shrink-0 bg-white border-b border-gray-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 z-10 shadow-sm">
+                <div className="flex flex-wrap items-center gap-6">
+                    <h1 className="text-xl font-bold text-gray-900 tracking-tight">Academic Artifact Database</h1>
+                    <nav aria-label="Primary" className="flex flex-wrap items-center gap-1.5">
+                        <NavLink to="/" end className={navLinkClass}>Home</NavLink>
+                        <NavLink to="/search" className={navLinkClass}>Data Gallery</NavLink>
+                        <NavLink to="/map" className={navLinkClass}>Map View</NavLink>
                         {isAdmin && (
+                            <div className="flex flex-wrap items-center gap-1.5 pl-4 ml-2 border-l border-gray-200">
+                                <NavLink to="/objects/new" end className={navLinkClass}>+ Add Artifact</NavLink>
+                                <NavLink to="/admin/discover" className={navLinkClass}>Discover Artifacts</NavLink>
+                                <NavLink to="/admin/review" className={navLinkClass}>Review Queue</NavLink>
+                            </div>
                             <>
                                 <Link to="/objects/new" className="text-blue-600 hover:text-blue-800 font-medium ml-4">+ Add Artifact</Link>
                                 <Link to="/objects/bulk-upload" className="text-blue-600 hover:text-blue-800 font-medium ml-4">+ Bulk Add Artifacts</Link>
@@ -23,14 +37,36 @@ const Layout = () => {
                         )}
                     </nav>
                 </div>
-                <div>
+                <div className="flex flex-wrap items-center gap-3">
+                    <a
+                        href={`mailto:${CONTACT_EMAIL}`}
+                        aria-label={`Contact ${CONTACT_EMAIL}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs transition-colors active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                    >
+                        <svg
+                            aria-hidden="true"
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
+                            className="w-4 h-4 shrink-0"
+                        >
+                            <path d="M3 4a2 2 0 0 0-2 2v1.161l8.441 4.221a1.25 1.25 0 0 0 1.118 0L19 7.162V6a2 2 0 0 0-2-2H3Z" />
+                            <path d="m19 8.839-7.77 3.885a2.75 2.75 0 0 1-2.46 0L1 8.839V14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.839Z" />
+                        </svg>
+                        <span>Contact</span>
+                    </a>
                     {user ? (
-                        <div className="flex items-center space-x-4">
+                        <div className="flex items-center gap-3">
                             <span className="text-sm font-medium text-gray-700">Hi, {user.username}</span>
-                            <button onClick={logout} className="text-sm font-medium text-red-600 hover:text-red-800">Logout</button>
+                            <button
+                                type="button"
+                                onClick={logout}
+                                className="px-3 py-1.5 rounded-lg text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                            >
+                                Logout
+                            </button>
                         </div>
                     ) : (
-                        <Link to="/login" className="text-sm font-medium text-gray-600 hover:text-blue-600">Admin Login</Link>
+                        <NavLink to="/login" className={navLinkClass}>Admin Login</NavLink>
                     )}
                 </div>
             </header>
