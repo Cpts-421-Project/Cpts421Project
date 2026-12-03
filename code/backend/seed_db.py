@@ -472,8 +472,8 @@ def migrate_external_images_to_bucket(
                         bucket_url = download_and_store_image(
                             image_url=img.file_url,
                             object_identifier=inv_num,
-                            prefix="met",
-                            custom_filename=target_filename
+                            prefix="obj",
+                            custom_filename=f"obj_{safe_inv}_{img.id}"
                         )
                     except Exception as e:
                         logger.warning("Failed downloading external image %s: %s", img.file_url, e)

@@ -624,4 +624,53 @@ def test_syncLocalImagesToBucket_extraordinaryBucketUnreachable_abortsWithoutUpl
         mock_upload.assert_not_called()
 
 
+def test_migrateExternalImagesToBucket_multipleExternalImagesSameObject_usesUniqueKeys(sqlite_test_engine, tmp_path):
+    # Arrange: 1 Object with 2 external Image URLs (multi-view museum record)
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    obj = Object(
+        object_type="Bowl",
+        inventory_number="1943.395",
+        date_display="3rd century",
+        date_start=200,
+        date_end=299,
+        review_status="accepted",
+    )
+    session.add(obj)
+    session.flush()
+    img1 = Image(object_id=obj.id, file_url="https://openaccess-cdn.clevelandart.org/1943.395/1943.395_web.jpg")
+    img2 = Image(object_id=obj.id, file_url="https://openaccess-cdn.clevelandart.org/1943.395/1943.395_alt0_web.jpg")
+    session.add_all([img1, img2])
+    session.commit()
+    id1, id2 = img1.id, img2.id
+    session.close()
+
+    from unittest.mock import patch
+    from seed_db import migrate_external_images_to_bucket
+
+    def fake_download(image_url, object_identifier=None, prefix="obj", custom_filename=None):
+        return f"/api/images/{custom_filename}.jpg"
+
+    with patch("src.services.s3_service.download_and_store_image", side_effect=fake_download) as mock_dl:
+        # Act
+        stats = migrate_external_images_to_bucket(engine, images_dir=tmp_path)
+
+    # Assert
+    assert stats["total"] == 2
+    assert stats["migrated"] == 2
+    assert stats["failed"] == 0
+    assert [call.kwargs["custom_filename"] for call in mock_dl.call_args_list] == [
+        f"obj_1943_395_{id1}",
+        f"obj_1943_395_{id2}",
+    ]
+    verify_session = Session()
+    urls = [row.file_url for row in verify_session.query(Image).order_by(Image.id.asc()).all()]
+    verify_session.close()
+    assert urls == [
+        f"/api/images/obj_1943_395_{id1}.jpg",
+        f"/api/images/obj_1943_395_{id2}.jpg",
+    ]
+
+
 
