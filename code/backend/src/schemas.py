@@ -513,3 +513,38 @@ class DiscoveryKeywordResponse(BaseModel):
     keyword: str
     keywords: List[str]
     created: bool
+
+
+class BulkImportIssue(BaseModel):
+    sheet: str
+    row: int
+    message: str
+
+
+class BulkImportPreviewRow(BaseModel):
+    key: int
+    object_type: str
+    material: Optional[str] = None
+    date_display: str
+    date_start: int
+    date_end: int
+    inventory_number: Optional[str] = None
+    image_count: int
+
+
+class BulkImportFailure(BaseModel):
+    row: int
+    message: str
+
+
+class BulkImportResponse(BaseModel):
+    dry_run: bool
+    objects_count: int
+    images_count: int
+    new_sources_count: int
+    errors: List[BulkImportIssue]
+    warnings: List[BulkImportIssue]
+    preview: List[BulkImportPreviewRow]
+    created_ids: List[int]
+    failed: List[BulkImportFailure]
+    created_count: int = 0

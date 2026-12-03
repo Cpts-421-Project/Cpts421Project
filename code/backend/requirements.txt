@@ -17,3 +17,4 @@ bcrypt
 python-multipart
 alembic
 openpyxl
+defusedxml

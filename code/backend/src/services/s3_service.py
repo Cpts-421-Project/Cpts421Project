@@ -194,6 +194,20 @@ def normalize_bucket_url_to_proxy(url: Optional[str]) -> Optional[str]:
     return f"/api/images/{key}"
 
 
+def normalize_safe_bucket_proxy_url(url: Optional[str]) -> Optional[str]:
+    """
+    Normalizes an internal or bucket URL to `/api/images/<key>` ONLY if it actually
+    resolves to `/api/images/<key>` with a traversal-safe key. Returns None otherwise.
+    """
+    normalized = normalize_bucket_url_to_proxy(url)
+    if not isinstance(normalized, str) or not normalized.startswith("/api/images/"):
+        return None
+    key = normalized[len("/api/images/"):]
+    if not _is_safe_proxy_key(key):
+        return None
+    return normalized
+
+
 def is_bucket_url(url: Optional[str]) -> bool:
     """
     Checks whether a URL points to our own storage bucket rather than an external CDN.

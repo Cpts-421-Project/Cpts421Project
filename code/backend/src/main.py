@@ -40,6 +40,7 @@ from .schemas import (
     DiscoveryRejectResponse,
     DiscoveryKeywordCreate,
     DiscoveryKeywordResponse,
+    BulkImportResponse,
 )
 from .services.object_service import ObjectService
 from .services.museum_discovery_service import MuseumDiscoveryService
@@ -817,21 +818,35 @@ async def search_objects(
     )
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 64 * 1024
 
-@app.post("/objects/bulk-import")
+
+@app.post("/objects/bulk-import", response_model=BulkImportResponse)
 async def bulk_import_objects(
     file: UploadFile = File(...),
     dry_run: bool = Form(True),
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_admin_user),
 ):
-    if not current_user.is_admin:
-        raise BaseAppException("Admin access required.", 403)
-    if not file.filename.lower().endswith(".xlsx"):
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".xlsx"):
         raise BaseAppException("Please upload an .xlsx file.", 400)
-    data = await file.read()
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise BaseAppException("File too large (5 MB max).", 400)
+
+    chunks = []
+    total_size = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_UPLOAD_BYTES:
+            raise BaseAppException("File too large (5 MB max).", 400)
+        chunks.append(chunk)
+
+    if total_size == 0:
+        raise BaseAppException("Uploaded file is empty.", 400)
+
+    data = b"".join(chunks)
     return await run_in_threadpool(import_objects_from_excel, db, data, dry_run)
 
 
