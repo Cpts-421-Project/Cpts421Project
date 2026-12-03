@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+body {
+  accent-color: #2563eb;
+  color-scheme: light;
+}
+
 /* Modal Lightbox Top-Layer Scroll Containment & Backdrop */
 dialog:modal {
   overscroll-behavior: contain;
@@ -234,6 +239,12 @@ progress.loading-spinner:indeterminate::slider-fill {
 }
 
 @media (forced-colors: active) {
+  [aria-current="page"],
+  [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   progress.loading-spinner:indeterminate {
     forced-color-adjust: none;
     --spinner-color: CanvasText;

@@ -199,13 +199,13 @@ const ImageLightbox = ({
                             onClick={handleZoomOut}
                             disabled={!hasImageUrl || scale <= MIN_SCALE}
                             aria-label="Zoom out"
-                            className="px-2.5 py-1 text-sm font-semibold rounded hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="px-2.5 py-1 text-sm font-semibold rounded-md hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400"
                         >
                             −
                         </button>
                         <span
                             data-testid="lightbox-zoom-level"
-                            className="px-2 text-xs font-mono text-slate-200 min-w-[3.25rem] text-center"
+                            className="px-2 text-xs font-mono text-slate-200 min-w-[3.25rem] text-center tabular-nums"
                         >
                             {Math.round(scale * 100)}%
                         </span>
@@ -214,7 +214,7 @@ const ImageLightbox = ({
                             onClick={handleZoomIn}
                             disabled={!hasImageUrl || scale >= MAX_SCALE}
                             aria-label="Zoom in"
-                            className="px-2.5 py-1 text-sm font-semibold rounded hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="px-2.5 py-1 text-sm font-semibold rounded-md hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400"
                         >
                             +
                         </button>
@@ -223,7 +223,7 @@ const ImageLightbox = ({
                             onClick={handleResetZoom}
                             disabled={!hasImageUrl || (scale === MIN_SCALE && pan.x === 0 && pan.y === 0)}
                             aria-label="Reset zoom"
-                            className="px-2.5 py-1 text-xs font-medium border-l border-slate-700 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="px-2.5 py-1 text-xs font-medium border-l border-slate-700 rounded-r-md hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400"
                         >
                             Reset
                         </button>
@@ -235,7 +235,7 @@ const ImageLightbox = ({
                                 type="button"
                                 onClick={handlePrev}
                                 aria-label="Previous image"
-                                className="px-2.5 py-1 text-xs font-medium rounded bg-slate-800 border border-slate-700 hover:bg-slate-700"
+                                className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                             >
                                 Prev
                             </button>
@@ -243,7 +243,7 @@ const ImageLightbox = ({
                                 type="button"
                                 onClick={handleNext}
                                 aria-label="Next image"
-                                className="px-2.5 py-1 text-xs font-medium rounded bg-slate-800 border border-slate-700 hover:bg-slate-700"
+                                className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                             >
                                 Next
                             </button>
@@ -255,7 +255,7 @@ const ImageLightbox = ({
                         autoFocus
                         onClick={handleRequestClose}
                         aria-label="Close image viewer"
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                     >
                         Close
                     </button>

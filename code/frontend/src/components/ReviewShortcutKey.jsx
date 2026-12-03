@@ -23,7 +23,7 @@ const COMPACT_SHORTCUTS = [
 const KeyCap = ({ children, muted = false, ariaHidden = false }) => (
     <kbd
         aria-hidden={ariaHidden || undefined}
-        className={`inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] font-mono font-semibold rounded border shadow-2xs ${
+        className={`inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] font-mono font-semibold rounded-md border shadow-2xs ${
             muted
                 ? 'bg-gray-100 text-gray-400 border-gray-200'
                 : 'bg-white text-gray-800 border-gray-300'
@@ -150,7 +150,7 @@ const ReviewShortcutKey = ({
                     onClick={onOpen}
                     aria-keyshortcuts="?"
                     aria-haspopup="dialog"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                     <span>All Shortcuts</span>
                     <KeyCap ariaHidden>?</KeyCap>
@@ -173,7 +173,7 @@ const ReviewShortcutKey = ({
                         autoFocus
                         onClick={handleRequestClose}
                         aria-label="Close keyboard shortcuts"
-                        className="px-3 py-1 text-xs font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
                         Close
                     </button>

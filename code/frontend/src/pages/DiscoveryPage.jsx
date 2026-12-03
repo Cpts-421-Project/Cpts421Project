@@ -687,18 +687,18 @@ const DiscoveryPage = () => {
     const selectedCount = candidates.filter((c) => selectedKeys.includes(getCandidateKey(c))).length;
 
     return (
-        <main className="flex-1 overflow-y-auto bg-gray-50 p-6">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
             <div className="max-w-6xl mx-auto space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl font-bold text-gray-900">Discover Artifacts from Predefined Museums</h1>
+                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Discover Artifacts from Predefined Museums</h1>
                         <p className="text-sm text-gray-600 mt-1">
                             Search curated open-access collections using editable keywords and date ranges. Existing database pieces and previously rejected items are skipped automatically, and new discoveries stage in the Review Queue.
                         </p>
                     </div>
                     <Link
                         to="/admin/review"
-                        className="px-4 py-2 text-sm font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded-lg hover:bg-purple-100"
+                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
                         Review Queue
                     </Link>
@@ -758,7 +758,7 @@ const DiscoveryPage = () => {
                             <button
                                 type="button"
                                 onClick={handleResetDefaults}
-                                className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded"
+                                className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                             >
                                 Reset Defaults
                             </button>
@@ -771,10 +771,10 @@ const DiscoveryPage = () => {
                             </legend>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div
-                                    className={`p-3 rounded-lg border transition-colors ${
+                                    className={`p-3.5 rounded-lg border transition-colors has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/70 has-[:checked]:ring-1 has-[:checked]:ring-blue-200 ${
                                         searchMode === 'worker_depictions'
-                                            ? 'border-blue-400 bg-blue-50/40'
-                                            : 'border-gray-200 bg-white'
+                                            ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-200'
+                                            : 'border-gray-200 bg-white hover:border-gray-300'
                                     }`}
                                 >
                                     <div className="flex items-start gap-2.5">
@@ -785,23 +785,23 @@ const DiscoveryPage = () => {
                                             value="worker_depictions"
                                             checked={searchMode === 'worker_depictions'}
                                             onChange={() => setSearchMode('worker_depictions')}
-                                            className="mt-1 border-gray-300 text-blue-600 focus:ring-blue-500"
+                                            className="mt-1 h-4 w-4 border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         />
                                         <label htmlFor={workerModeId} className="cursor-pointer">
                                             <span className="block text-sm font-semibold text-gray-900">
                                                 Ancient Workers Depictions (Recommended)
                                             </span>
-                                            <span className="block text-xs text-gray-500 mt-0.5">
+                                            <span className="block text-xs text-gray-600 mt-0.5">
                                                 Prioritizes depicted worker roles, workshop scenes, AAT subject tags, and figurative scenes while filtering out plain vessels and tools.
                                             </span>
                                         </label>
                                     </div>
                                 </div>
                                 <div
-                                    className={`p-3 rounded-lg border transition-colors ${
+                                    className={`p-3.5 rounded-lg border transition-colors has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/70 has-[:checked]:ring-1 has-[:checked]:ring-blue-200 ${
                                         searchMode === 'broad'
-                                            ? 'border-blue-400 bg-blue-50/40'
-                                            : 'border-gray-200 bg-white'
+                                            ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-200'
+                                            : 'border-gray-200 bg-white hover:border-gray-300'
                                     }`}
                                 >
                                     <div className="flex items-start gap-2.5">
@@ -812,13 +812,13 @@ const DiscoveryPage = () => {
                                             value="broad"
                                             checked={searchMode === 'broad'}
                                             onChange={() => setSearchMode('broad')}
-                                            className="mt-1 border-gray-300 text-blue-600 focus:ring-blue-500"
+                                            className="mt-1 h-4 w-4 border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         />
                                         <label htmlFor={broadModeId} className="cursor-pointer">
                                             <span className="block text-sm font-semibold text-gray-900">
                                                 Broad Keyword Search
                                             </span>
-                                            <span className="block text-xs text-gray-500 mt-0.5">
+                                            <span className="block text-xs text-gray-600 mt-0.5">
                                                 Returns all matching museum hits for every keyword without filtering out non-depiction artifacts.
                                             </span>
                                         </label>
@@ -833,7 +833,7 @@ const DiscoveryPage = () => {
                                         type="checkbox"
                                         checked={strictWorkerFilter}
                                         onChange={(e) => setStrictWorkerFilter(e.target.checked)}
-                                        className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                        className="h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                     />
                                     <label htmlFor={strictFilterId} className="text-xs font-medium text-gray-700 cursor-pointer">
                                         Strict: High-confidence worker depictions only (65+)
@@ -855,14 +855,14 @@ const DiscoveryPage = () => {
                                             setSelectedMuseums(museums.map((m) => m.id));
                                             setValidationErrors((prev) => ({ ...prev, museums: undefined }));
                                         }}
-                                        className="text-xs text-blue-600 hover:text-blue-800 font-medium"
+                                        className="px-2 py-1 rounded text-xs text-blue-700 hover:text-blue-900 hover:bg-blue-50 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                     >
                                         Select All
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => setSelectedMuseums([])}
-                                        className="text-xs text-gray-500 hover:text-gray-700 font-medium"
+                                        className="px-2 py-1 rounded text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                     >
                                         Deselect All
                                     </button>
@@ -879,8 +879,8 @@ const DiscoveryPage = () => {
                                         return (
                                             <div
                                                 key={museum.id}
-                                                className={`p-3 rounded-lg border transition-colors ${
-                                                    checked ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200 bg-white'
+                                                className={`p-3.5 rounded-lg border transition-colors has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/70 has-[:checked]:ring-1 has-[:checked]:ring-blue-200 ${
+                                                    checked ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-200' : 'border-gray-200 bg-white hover:border-gray-300'
                                                 }`}
                                             >
                                                 <div className="flex items-start gap-2.5">
@@ -891,13 +891,13 @@ const DiscoveryPage = () => {
                                                         value={museum.id}
                                                         checked={checked}
                                                         onChange={() => handleToggleMuseum(museum.id)}
-                                                        className="mt-1 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                                        className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                                     />
                                                     <label htmlFor={checkboxId} className="cursor-pointer">
                                                         <span className="block text-sm font-semibold text-gray-900">
                                                             {museum.name}
                                                         </span>
-                                                        <span className="block text-xs text-gray-500 mt-0.5">
+                                                        <span className="block text-xs text-gray-600 mt-0.5">
                                                             {museum.description}
                                                         </span>
                                                     </label>
@@ -928,7 +928,7 @@ const DiscoveryPage = () => {
                                     .join(' ')
                             }
                         >
-                            <legend className="text-sm font-semibold text-gray-800">
+                            <legend className="text-sm font-semibold text-gray-800 tabular-nums">
                                 Search Keywords ({keywords.length})
                             </legend>
 
@@ -944,13 +944,14 @@ const DiscoveryPage = () => {
                                                 aria-pressed={isActive}
                                                 title={preset.description}
                                                 onClick={() => handleApplyPreset(preset)}
-                                                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition ${
+                                                className={`px-3 py-1.5 rounded-lg text-xs border transition inline-flex items-center gap-1.5 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                                                     isActive
-                                                        ? 'bg-indigo-600 text-white border-indigo-600'
-                                                        : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                                                        ? 'bg-blue-50 border-blue-500 text-blue-800 font-semibold shadow-2xs'
+                                                        : 'bg-white border-gray-300 text-gray-700 font-medium hover:bg-gray-50 hover:border-gray-400'
                                                 }`}
                                             >
-                                                {preset.name}
+                                                <span aria-hidden="true">{isActive ? '✓' : '○'}</span>
+                                                <span>{preset.name}</span>
                                             </button>
                                         );
                                     })}
@@ -958,13 +959,14 @@ const DiscoveryPage = () => {
                                         type="button"
                                         aria-pressed={activePresetId === null}
                                         onClick={handleUseAllSavedKeywords}
-                                        className={`px-2.5 py-1 rounded-md text-xs font-medium border transition ${
+                                        className={`px-3 py-1.5 rounded-lg text-xs border transition inline-flex items-center gap-1.5 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                                             activePresetId === null
-                                                ? 'bg-slate-700 text-white border-slate-700'
-                                                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                                                ? 'bg-blue-50 border-blue-500 text-blue-800 font-semibold shadow-2xs'
+                                                : 'bg-white border-gray-300 text-gray-700 font-medium hover:bg-gray-50 hover:border-gray-400'
                                         }`}
                                     >
-                                        All Saved Keywords
+                                        <span aria-hidden="true">{activePresetId === null ? '✓' : '○'}</span>
+                                        <span>All Saved Keywords</span>
                                     </button>
                                 </div>
                             </div>
@@ -988,14 +990,14 @@ const DiscoveryPage = () => {
                                         onChange={(e) => setKeywordInput(e.target.value)}
                                         onKeyDown={handleKeywordKeyDown}
                                         placeholder="e.g. gold-glass, amphora, potter"
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                                     />
                                 </div>
                                 <button
                                     type="button"
                                     disabled={savingKeyword}
                                     onClick={handleAddKeyword}
-                                    className="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-60"
+                                    className="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                 >
                                     {savingKeyword ? 'Saving...' : 'Add Keyword'}
                                 </button>
@@ -1011,7 +1013,7 @@ const DiscoveryPage = () => {
                                 </p>
                             )}
 
-                            <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-2 rounded-md border border-gray-100 bg-gray-50/50">
+                            <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-2.5 rounded-lg border border-gray-200 bg-gray-50/70">
                                 {keywords.map((kw) => (
                                     <span
                                         key={kw}
@@ -1022,7 +1024,7 @@ const DiscoveryPage = () => {
                                             type="button"
                                             onClick={() => handleRemoveKeyword(kw)}
                                             aria-label={`Remove keyword ${kw}`}
-                                            className="text-slate-500 hover:text-red-600 font-bold"
+                                            className="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 rounded-full text-slate-500 hover:text-red-700 hover:bg-slate-200/70 font-bold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
                                         >
                                             &times;
                                         </button>
@@ -1043,25 +1045,27 @@ const DiscoveryPage = () => {
                                 <legend className="text-sm font-semibold text-gray-800">
                                     Date Range &amp; Fetch Limit
                                 </legend>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="flex flex-wrap gap-1.5">
                                     {ERA_PRESETS.map((era) => {
                                         const isActiveEra = Number(dateStart) === era.start && Number(dateEnd) === era.end;
                                         return (
                                             <button
                                                 key={era.id}
                                                 type="button"
+                                                aria-pressed={isActiveEra}
                                                 onClick={() => {
                                                     setDateStart(era.start);
                                                     setDateEnd(era.end);
                                                     setValidationErrors((prev) => ({ ...prev, dates: undefined }));
                                                 }}
-                                                className={`text-xs font-medium px-2 py-0.5 rounded border ${
+                                                className={`text-xs px-2.5 py-1 rounded-lg border transition inline-flex items-center gap-1 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                                                     isActiveEra
-                                                        ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                                        : 'text-blue-600 hover:text-blue-800 border-transparent hover:bg-blue-50/50'
+                                                        ? 'bg-blue-50 text-blue-800 border-blue-500 font-semibold shadow-2xs'
+                                                        : 'bg-white text-gray-700 border-gray-300 font-medium hover:bg-gray-50 hover:border-gray-400'
                                                 }`}
                                             >
-                                                {era.label}
+                                                <span aria-hidden="true">{isActiveEra ? '✓' : '○'}</span>
+                                                <span>{era.label}</span>
                                             </button>
                                         );
                                     })}
@@ -1088,7 +1092,11 @@ const DiscoveryPage = () => {
                                                 setValidationErrors((prev) => ({ ...prev, dates: undefined }));
                                             }
                                         }}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className={`w-full px-3 py-2 bg-white border rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 ${
+                                            validationErrors.dates
+                                                ? 'border-red-500 focus-visible:outline-red-600'
+                                                : 'border-gray-300 focus-visible:outline-blue-600'
+                                        }`}
                                     />
                                 </div>
 
@@ -1111,7 +1119,11 @@ const DiscoveryPage = () => {
                                                 setValidationErrors((prev) => ({ ...prev, dates: undefined }));
                                             }
                                         }}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className={`w-full px-3 py-2 bg-white border rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 ${
+                                            validationErrors.dates
+                                                ? 'border-red-500 focus-visible:outline-red-600'
+                                                : 'border-gray-300 focus-visible:outline-blue-600'
+                                        }`}
                                     />
                                 </div>
 
@@ -1131,7 +1143,7 @@ const DiscoveryPage = () => {
                                             const parsed = raw !== '' ? parseInt(raw, 10) : '';
                                             setLimitPerMuseum(Number.isNaN(parsed) ? '' : parsed);
                                         }}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                                     />
                                 </div>
                             </div>
@@ -1143,11 +1155,11 @@ const DiscoveryPage = () => {
                             )}
                         </fieldset>
 
-                        <div className="flex justify-end pt-2 border-t border-gray-100">
+                        <div className="flex justify-end pt-3 border-t border-gray-200">
                             <button
                                 type="submit"
                                 disabled={searching}
-                                className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-blue-400 transition shadow-sm"
+                                className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition active:scale-[0.98] motion-reduce:transform-none shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                             >
                                 {searching && (
                                     <span aria-hidden="true" className="w-2 h-2 rounded-full bg-white motion-safe:animate-pulse" />
@@ -1189,7 +1201,7 @@ const DiscoveryPage = () => {
                                 <button
                                     type="button"
                                     onClick={handleCancelSearch}
-                                    className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100"
+                                    className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                                 >
                                     Cancel Search
                                 </button>
@@ -1318,7 +1330,7 @@ const DiscoveryPage = () => {
                                 type="button"
                                 disabled={undoingReject}
                                 onClick={handleUndoReject}
-                                className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded hover:bg-blue-50 disabled:opacity-50"
+                                className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                             >
                                 {undoingReject ? 'Undoing...' : 'Undo'}
                             </button>
@@ -1348,36 +1360,44 @@ const DiscoveryPage = () => {
                                 {candidates.length > 0 && (
                                     <div className="flex flex-wrap items-center gap-2">
                                         {hasScoredWorkers && (
-                                            <div className="flex flex-wrap items-center gap-1.5 mr-2">
-                                                <button
-                                                    type="button"
-                                                    aria-pressed={confidenceFilter === 'all'}
-                                                    onClick={() => setConfidenceFilter('all')}
-                                                    className={`px-2.5 py-1 text-xs font-medium rounded border ${
-                                                        confidenceFilter === 'all'
-                                                            ? 'bg-blue-600 text-white border-blue-600'
-                                                            : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                                                    }`}
+                                            <div className="flex flex-wrap items-center gap-2 mr-1">
+                                                <div
+                                                    role="group"
+                                                    aria-label="Filter candidates by worker confidence"
+                                                    className="inline-flex items-center p-1 rounded-lg bg-gray-100 border border-gray-200 gap-1"
                                                 >
-                                                    All Results ({candidates.length})
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    aria-pressed={confidenceFilter === 'high'}
-                                                    onClick={() => setConfidenceFilter('high')}
-                                                    className={`px-2.5 py-1 text-xs font-medium rounded border ${
-                                                        confidenceFilter === 'high'
-                                                            ? 'bg-emerald-700 text-white border-emerald-700'
-                                                            : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                                                    }`}
-                                                >
-                                                    High Confidence Only ({highConfidenceCandidates.length})
-                                                </button>
+                                                    <button
+                                                        type="button"
+                                                        aria-pressed={confidenceFilter === 'all'}
+                                                        onClick={() => setConfidenceFilter('all')}
+                                                        className={`px-3 py-1 text-xs rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                                                            confidenceFilter === 'all'
+                                                                ? 'bg-white text-gray-900 font-semibold shadow-xs ring-1 ring-gray-200'
+                                                                : 'text-gray-600 font-medium hover:text-gray-900'
+                                                        }`}
+                                                    >
+                                                        {confidenceFilter === 'all' && <span aria-hidden="true">✓ </span>}
+                                                        <span>All Results ({candidates.length})</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        aria-pressed={confidenceFilter === 'high'}
+                                                        onClick={() => setConfidenceFilter('high')}
+                                                        className={`px-3 py-1 text-xs rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                                                            confidenceFilter === 'high'
+                                                                ? 'bg-white text-emerald-800 font-semibold shadow-xs ring-1 ring-emerald-200'
+                                                                : 'text-gray-600 font-medium hover:text-gray-900'
+                                                        }`}
+                                                    >
+                                                        {confidenceFilter === 'high' && <span aria-hidden="true">✓ </span>}
+                                                        <span>High Confidence Only ({highConfidenceCandidates.length})</span>
+                                                    </button>
+                                                </div>
                                                 <button
                                                     type="button"
                                                     disabled={highConfidenceCandidates.length === 0}
                                                     onClick={() => setSelectedKeys(highConfidenceCandidates.map(getCandidateKey))}
-                                                    className="px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 disabled:opacity-50"
+                                                    className="px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                                                 >
                                                     Select High-Confidence
                                                 </button>
@@ -1386,14 +1406,14 @@ const DiscoveryPage = () => {
                                         <button
                                             type="button"
                                             onClick={() => setSelectedKeys(candidates.map(getCandidateKey))}
-                                            className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded"
+                                            className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         >
                                             Select All
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => setSelectedKeys([])}
-                                            className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded"
+                                            className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         >
                                             Clear Selection
                                         </button>
@@ -1401,7 +1421,7 @@ const DiscoveryPage = () => {
                                             type="button"
                                             disabled={importing || selectedCount === 0}
                                             onClick={handleImportSelected}
-                                            className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:bg-emerald-300 transition shadow-sm"
+                                            className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:bg-emerald-300 disabled:cursor-not-allowed transition active:scale-[0.98] motion-reduce:transform-none shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                                         >
                                             {importing
                                                 ? 'Importing to Review Queue...'
@@ -1459,8 +1479,8 @@ const DiscoveryPage = () => {
                                     return (
                                         <article
                                             key={key}
-                                            className={`bg-white rounded-lg border p-4 shadow-sm flex flex-col gap-3 ${
-                                                isChecked ? 'border-blue-400 ring-1 ring-blue-100' : 'border-gray-200 opacity-85'
+                                            className={`rounded-lg border p-4 shadow-sm flex flex-col gap-3 transition-colors has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/25 has-[:checked]:ring-2 has-[:checked]:ring-blue-500/20 ${
+                                                isChecked ? 'bg-blue-50/25 border-blue-500 ring-2 ring-blue-500/20' : 'bg-white border-gray-200 hover:border-gray-300'
                                             }`}
                                         >
                                             <div className="flex items-start gap-3">
@@ -1470,7 +1490,7 @@ const DiscoveryPage = () => {
                                                     checked={isChecked}
                                                     onChange={() => handleToggleCandidate(key)}
                                                     aria-label={`Select ${cand.object_type}`}
-                                                    className="mt-1 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                                    className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                                 />
                                                 <img
                                                     src={previewUrl}
@@ -1483,19 +1503,26 @@ const DiscoveryPage = () => {
                                                         e.target.onerror = null;
                                                         e.target.src = '/placeholder-artifact.svg';
                                                     }}
-                                                    className="w-24 h-24 object-cover rounded border border-gray-200 bg-gray-100 flex-shrink-0"
+                                                    className="w-24 h-24 object-cover rounded-lg border border-gray-200 bg-gray-100 flex-shrink-0"
                                                 />
-                                                <div className="min-w-0 flex-1 space-y-1">
+                                                <div className="min-w-0 flex-1 space-y-1.5">
                                                     <div className="flex items-start justify-between gap-2">
-                                                        <label htmlFor={`cand-${key}`} className="block font-semibold text-gray-900 text-sm cursor-pointer">
-                                                            {cand.object_type}
-                                                        </label>
+                                                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                            <label htmlFor={`cand-${key}`} className="block font-semibold text-gray-900 text-sm cursor-pointer">
+                                                                {cand.object_type}
+                                                            </label>
+                                                            {isChecked && (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-800 border border-blue-200">
+                                                                    <span aria-hidden="true">✓</span> Selected
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                         <button
                                                             type="button"
                                                             disabled={isRejecting || importing}
                                                             onClick={() => handleRejectCandidate(cand)}
                                                             aria-label={`Reject ${cand.object_type}`}
-                                                            className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100 disabled:opacity-50 flex-shrink-0"
+                                                            className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                                                         >
                                                             {isRejecting ? 'Rejecting...' : 'Reject'}
                                                         </button>
@@ -1503,12 +1530,12 @@ const DiscoveryPage = () => {
                                                     <p className="text-xs text-gray-600">{cand.present_location}</p>
                                                     <div className="flex flex-wrap gap-1.5 text-[11px]">
                                                         {workerBadge && (
-                                                            <span className={`px-2 py-0.5 rounded font-semibold border ${workerBadge.className}`}>
+                                                            <span className={`px-2 py-0.5 rounded-full font-semibold border ${workerBadge.className}`}>
                                                                 {workerBadge.label}
                                                             </span>
                                                         )}
                                                         {cand.matched_keyword && (
-                                                            <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200">
+                                                            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
                                                                 Matched: &ldquo;{cand.matched_keyword}&rdquo;
                                                             </span>
                                                         )}
