@@ -16,3 +16,4 @@ passlib[bcrypt]
 bcrypt
 python-multipart
 alembic
+openpyxl
