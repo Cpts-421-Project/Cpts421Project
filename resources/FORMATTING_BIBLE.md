@@ -51,7 +51,7 @@ The **Data Gallery** ([SearchPage.jsx](file:///Users/asafkedar/Documents/WSU/yea
 | :--- | :--- | :--- |
 | **App Canvas** | `bg-gray-50` | Page `<main>` background, Filter Sidebar (`FilterSidebar.jsx`), Review action bar |
 | **Primary Surface** | `bg-white border border-gray-200 rounded-lg shadow-sm` | Artifact cards, forms, search/control toolbars, empty states |
-| **Top Header** | `shrink-0 bg-white border-b border-gray-200 px-6 py-3.5 shadow-sm` | Sticky application header in `Layout.jsx` |
+| **Top Header** | `shrink-0 bg-white border-b border-gray-200 shadow-sm` (`px-6 py-2.5` primary + `bg-slate-50 border-t border-gray-200 px-6 py-1.5` admin sub-bar) | Sticky application header in `Layout.jsx` |
 | **Filter Sidebar** | `w-64 bg-gray-50 border-r border-gray-200 p-4 overflow-y-auto h-full` | Persistent faceted sidebar in `FilterSidebar.jsx` |
 | **Scholarly Callout** | `bg-slate-50 border border-slate-200 rounded-lg p-4` | Assembled captions, recorded facts (`ReviewPage`), provenance summaries |
 | **Media Well** | `bg-gray-100 border border-gray-200` | Image frames, loading skeletons, pending-upload placeholders |
@@ -116,11 +116,11 @@ Every interactive selection across the site maps to one of these 8 patterns. Eac
 | **3.8** | Map Cluster & Site Marker | Keyboard-focusable Leaflet marker | `.map-cluster-badge` (`#1d4ed8`..`#3730a3`) | `scale(1.08)` + `#1e3a8a` | `3px solid #ffffff` + `0 0 0 4px rgba(...)` halo -> emerald `Map Selection` card | `MapVisualizer.jsx`, `index.css` |
 
 ### 3.1 Primary & Admin Top Navigation (`Layout.jsx`)
-Replace plain `<Link>` tags in `<nav>` with React Router `<NavLink>` so the active route emits `aria-current="page"`. Separate public routes from admin routes with a subtle vertical divider (`border-l border-gray-200 pl-4`) instead of assigning different colors (`text-blue-600`, `text-emerald-600`, `text-purple-600`) to every link.
+Replace plain `<Link>` tags in `<nav>` with React Router `<NavLink>` so the active route emits `aria-current="page"`. Keep public routes (`<nav aria-label="Primary">`) and right-side utility controls (`Contact`, user badge, `Logout` / `Admin Login`) on a clean single primary bar, and render staff routes inside a dedicated conditional second-tier `<nav aria-label="Admin">` sub-bar (`bg-slate-50 border-t border-gray-200 px-6 py-1.5`) with an `Admin` overline label instead of overflowing the primary bar or assigning different rainbow colors to every link. Add `whitespace-nowrap` to `navLinkClass` and header controls so labels never wrap mid-phrase.
 
 ```jsx
 const navLinkClass = ({ isActive }) =>
-  `px-3 py-1.5 rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+  `whitespace-nowrap px-3 py-1.5 rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
     isActive
       ? 'bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-200'
       : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-gray-100'
@@ -320,7 +320,7 @@ Every button MUST include `rounded-lg`, tactile press feedback (`active:scale-[0
 
 | File | Alignment Status & Applied Changes |
 | :--- | :--- |
-| [Layout.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/Layout.jsx) | **Aligned:** Uses `<NavLink>` (`aria-current="page"`) with §3.1 3-cue active pill (`bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-200`), `border-l border-gray-200 pl-4` admin separator (rainbow hues removed), tonal secondary `mailto:hallie.meredith@wsu.edu` Contact `<a>` button (native `<a>`, no `role="button"`), and standardized `Logout` / `Admin Login` focus rings. |
+| [Layout.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/Layout.jsx) | **Aligned:** Uses `<NavLink>` (`aria-current="page"`) with §3.1 3-cue active pill (`bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-200`) and `whitespace-nowrap`, two-tier header (`Primary` bar with right-pinned `ml-auto` utilities + conditional `bg-slate-50 border-t` `Admin` sub-bar when `isAdmin`), tonal secondary `mailto:hallie.meredith@wsu.edu` Contact `<a>` button (native `<a>`, no `role="button"`), and standardized `Logout` / `Admin Login` focus rings. |
 | [SearchPage.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/pages/SearchPage.jsx) | **Aligned (Reference Standard):** Wrapped search bar in `<search>`, added `aria-hidden="true"` on decorative SVGs, upgraded `:focus-visible` outlines, standardized sort option to `Material (A–Z)`, and sized pill dismiss `×` buttons to `min-w-6 min-h-6`. |
 | [FilterSidebar.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/FilterSidebar.jsx) | **Aligned:** Applied §3.4 `has-[:checked]:bg-blue-50` tag row marking, `rounded-lg` inputs, `aria-label="Filter tags"`, and `✓`/`○` glyph + `aria-pressed` on the `0–899 CE` toggle (§3.2). |
 | [ArtifactGrid.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/ArtifactGrid.jsx) | **Aligned (Reference Standard):** Removed obsolete `aspect-w-3 aspect-h-2` class, standardized card metadata label to `Material:`, added card `hover:border-gray-300` + `:focus-visible` link outline, and styled `role="alert"` / empty cards. |

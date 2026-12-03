@@ -5,7 +5,7 @@
  * Covers Normal, Edge, and Extraordinary cases following AAA pattern.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Layout from '../components/Layout';
 import LandingPage from '../pages/LandingPage';
@@ -19,6 +19,7 @@ import api from '../services/api';
 const authState = {
   user: { username: 'curator' },
   isAdmin: true,
+  isSuperAdmin: false,
   login: vi.fn(),
   logout: vi.fn(),
 };
@@ -47,6 +48,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn().mockResolvedValue(new Response('', { status: 404 }));
   authState.user = { username: 'curator' };
   authState.isAdmin = true;
+  authState.isSuperAdmin = false;
   authState.login = vi.fn();
   authState.logout = vi.fn();
 
@@ -67,7 +69,8 @@ afterEach(() => {
 
 describe('Layout Navigation & Active Route Marking', () => {
   it('normal_marksActivePublicAndAdminRoutesWithAriaCurrentAndThreeCueClasses', () => {
-    // Arrange & Act: Render admin on /admin/discover
+    // Arrange & Act: Render super admin on /admin/discover
+    authState.isSuperAdmin = true;
     render(
       <MemoryRouter initialEntries={['/admin/discover']}>
         <Routes>
@@ -76,26 +79,41 @@ describe('Layout Navigation & Active Route Marking', () => {
             <Route path="/search" element={<div>Gallery View</div>} />
             <Route path="/map" element={<div>Map View</div>} />
             <Route path="/objects/new" element={<div>New Object</div>} />
+            <Route path="/objects/bulk-upload" element={<div>Bulk Upload</div>} />
             <Route path="/admin/discover" element={<div>Discovery View</div>} />
             <Route path="/admin/review" element={<div>Review View</div>} />
+            <Route path="/admin/users" element={<div>Users View</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
     );
 
-    // Assert
+    // Assert: Two distinct navigation landmarks (Primary + Admin sub-bar)
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
+    const adminNav = screen.getByRole('navigation', { name: 'Admin' });
+    expect(within(primaryNav).getByRole('link', { name: 'Home' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('link', { name: 'Data Gallery' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('link', { name: 'Map View' })).toBeInTheDocument();
+    expect(within(primaryNav).queryByRole('link', { name: 'Discover Artifacts' })).not.toBeInTheDocument();
+
+    expect(within(adminNav).getByRole('link', { name: '+ Add Artifact' })).toBeInTheDocument();
+    expect(within(adminNav).getByRole('link', { name: '+ Bulk Add Artifacts' })).toBeInTheDocument();
+    expect(within(adminNav).getByRole('link', { name: 'Discover Artifacts' })).toBeInTheDocument();
+    expect(within(adminNav).getByRole('link', { name: 'Review Queue' })).toBeInTheDocument();
+    expect(within(adminNav).getByRole('link', { name: 'Manage Admins' })).toBeInTheDocument();
+
     const discoverLink = screen.getByRole('link', { name: 'Discover Artifacts' });
     const galleryLink = screen.getByRole('link', { name: 'Data Gallery' });
     const homeLink = screen.getByRole('link', { name: 'Home' });
 
     expect(discoverLink).toHaveAttribute('aria-current', 'page');
-    expect(discoverLink).toHaveClass('bg-blue-50', 'text-blue-700', 'font-semibold');
+    expect(discoverLink).toHaveClass('bg-blue-50', 'text-blue-700', 'font-semibold', 'whitespace-nowrap');
     expect(galleryLink).not.toHaveAttribute('aria-current');
     expect(homeLink).not.toHaveAttribute('aria-current');
   });
 
-  it('edge_objectDetailRouteDoesNotFalseMatchAddArtifactAndGuestSeesAdminLoginActive', () => {
-    // Arrange 1: Admin viewing /objects/61 should NOT highlight "+ Add Artifact" (/objects/new)
+  it('edge_objectDetailRouteDoesNotFalseMatchAddArtifactAndRoleScopesAdminSubBar', () => {
+    // Arrange 1: Standard admin (isSuperAdmin=false) on /objects/61 sees Admin bar without Manage Admins
     const { unmount } = render(
       <MemoryRouter initialEntries={['/objects/61']}>
         <Routes>
@@ -107,10 +125,12 @@ describe('Layout Navigation & Active Route Marking', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('link', { name: '+ Add Artifact' })).not.toHaveAttribute('aria-current');
+    const adminNav = screen.getByRole('navigation', { name: 'Admin' });
+    expect(within(adminNav).getByRole('link', { name: '+ Add Artifact' })).not.toHaveAttribute('aria-current');
+    expect(within(adminNav).queryByRole('link', { name: 'Manage Admins' })).not.toBeInTheDocument();
     unmount();
 
-    // Arrange 2: Guest on /login hides admin links and marks Admin Login active
+    // Arrange 2: Guest on /login omits Admin sub-bar completely and marks Admin Login active
     authState.user = null;
     authState.isAdmin = false;
 
@@ -124,14 +144,16 @@ describe('Layout Navigation & Active Route Marking', () => {
       </MemoryRouter>
     );
 
+    expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Review Queue' })).not.toBeInTheDocument();
     const loginLink = screen.getByRole('link', { name: 'Admin Login' });
     expect(loginLink).toHaveAttribute('aria-current', 'page');
-    expect(loginLink).toHaveClass('bg-blue-50', 'text-blue-700');
+    expect(loginLink).toHaveClass('bg-blue-50', 'text-blue-700', 'whitespace-nowrap');
   });
 
-  it('extraordinary_logoutTriggersHandlerAndHoneypotRemainsHiddenFromTabAndScreenReaders', () => {
+  it('extraordinary_navLinksStaySingleLineLogoutWorksAndHoneypotRemainsIsolated', () => {
     // Arrange
+    authState.isSuperAdmin = true;
     render(
       <MemoryRouter initialEntries={['/']}>
         <Routes>
@@ -141,6 +163,13 @@ describe('Layout Navigation & Active Route Marking', () => {
         </Routes>
       </MemoryRouter>
     );
+
+    // Assert: All nav links prevent mid-label wrapping
+    for (const nav of screen.getAllByRole('navigation')) {
+      for (const link of within(nav).getAllByRole('link')) {
+        expect(link).toHaveClass('whitespace-nowrap');
+      }
+    }
 
     // Act
     fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
