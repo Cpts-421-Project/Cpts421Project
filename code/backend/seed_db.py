@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 import secrets
 from typing import Dict, Any, Optional, List, Set
+from urllib.parse import urlparse
 
 import bcrypt
 from sqlalchemy import create_engine, text, func
@@ -341,6 +342,14 @@ def sync_local_images_to_bucket(
     if not candidate_files:
         logger.info("No un-synced local seed images to upload.")
         return stats
+
+    endpoint_host = urlparse(config.MINIO_ENDPOINT).netloc or config.MINIO_ENDPOINT
+    logger.info(
+        "Syncing local seed images to bucket=%s endpoint=%s addressing_style=%s",
+        config.MINIO_BUCKET,
+        endpoint_host,
+        getattr(config, "S3_ADDRESSING_STYLE", "path"),
+    )
 
     try:
         existing_keys = list_bucket_keys(raise_on_error=True) | skip_keys_set

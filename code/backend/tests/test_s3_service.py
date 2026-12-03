@@ -523,15 +523,29 @@ class TestListBucketKeysAndRailwayConfig:
 
     def test_config_railwayBucketAndRegionEnvVars_areResolved(self):
         # Arrange
-        from src.config import resolve_storage_bucket, resolve_storage_region
+        from src.config import (
+            resolve_s3_addressing_style,
+            resolve_storage_bucket,
+            resolve_storage_endpoint,
+            resolve_storage_region,
+        )
 
         railway_env = {
             "BUCKET": "images-railway-bucket",
             "REGION": "us-west-2",
+            "ENDPOINT": "https://t3.storageapi.dev",
         }
 
         # Act & Assert
         assert resolve_storage_bucket(railway_env) == "images-railway-bucket"
+        assert resolve_storage_bucket({"AWS_BUCKET_NAME": "aws-generic-bucket"}) == "aws-generic-bucket"
+        assert resolve_storage_bucket({"AWS_STORAGE_BUCKET_NAME": "aws-storage-bucket"}) == "aws-storage-bucket"
         assert resolve_storage_region(railway_env) == "us-west-2"
+        assert resolve_storage_endpoint(railway_env) == "https://t3.storageapi.dev"
+        assert resolve_storage_endpoint({"AWS_S3_ENDPOINT_URL": "https://storage.railway.app"}) == "https://storage.railway.app"
+        assert resolve_s3_addressing_style("https://t3.storageapi.dev") == "virtual"
+        assert resolve_s3_addressing_style("https://storage.railway.app") == "virtual"
+        assert resolve_s3_addressing_style("http://minio:9000") == "path"
+        assert resolve_s3_addressing_style("https://t3.storageapi.dev", {"S3_ADDRESSING_STYLE": "path"}) == "path"
         assert resolve_storage_bucket({}) == "uploads"
         assert resolve_storage_region({}) == "auto"

@@ -28,6 +28,8 @@ def resolve_storage_bucket(env: Optional[Mapping[str, str]] = None) -> str:
         source.get("MINIO_BUCKET")
         or source.get("MINIO_BUCKET_NAME")
         or source.get("AWS_S3_BUCKET_NAME")
+        or source.get("AWS_BUCKET_NAME")
+        or source.get("AWS_STORAGE_BUCKET_NAME")
         or source.get("AWS_BUCKET")
         or source.get("BUCKET_NAME")
         or source.get("BUCKET")
@@ -35,6 +37,41 @@ def resolve_storage_bucket(env: Optional[Mapping[str, str]] = None) -> str:
         or source.get("AWS_S3_BUCKET")
         or "uploads"
     )
+
+
+def resolve_storage_endpoint(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """Resolve the S3/MinIO/Railway bucket endpoint URL from environment variables."""
+    source = env if env is not None else os.environ
+    return (
+        source.get("MINIO_ENDPOINT")
+        or source.get("AWS_ENDPOINT_URL")
+        or source.get("AWS_S3_ENDPOINT_URL")
+        or source.get("AWS_ENDPOINT_URL_S3")
+        or source.get("S3_ENDPOINT")
+        or source.get("ENDPOINT")
+        or source.get("TIGRIS_URI")
+    )
+
+
+def resolve_s3_addressing_style(
+    endpoint: Optional[str],
+    env: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Resolve S3 addressing style ('virtual' for Railway/Tigris buckets, 'path' for MinIO)."""
+    source = env if env is not None else os.environ
+    override = (source.get("S3_ADDRESSING_STYLE") or "").strip().lower()
+    if override in {"path", "virtual", "auto"}:
+        return override
+
+    hostname = (urlparse((endpoint or "").strip()).hostname or "").lower()
+    if (
+        hostname == "storageapi.dev"
+        or hostname.endswith(".storageapi.dev")
+        or hostname == "storage.railway.app"
+        or hostname.endswith(".storage.railway.app")
+    ):
+        return "virtual"
+    return "path"
 
 
 def resolve_storage_region(env: Optional[Mapping[str, str]] = None) -> str:
@@ -82,13 +119,7 @@ class Config:
         raise RuntimeError("CRITICAL: JWT_SECRET_KEY environment variable is missing.")
     
     # S3 / MinIO / Railway Storage Bucket
-    MINIO_ENDPOINT = (
-        os.environ.get("MINIO_ENDPOINT")
-        or os.environ.get("AWS_ENDPOINT_URL")
-        or os.environ.get("S3_ENDPOINT")
-        or os.environ.get("ENDPOINT")
-        or os.environ.get("TIGRIS_URI")
-    )
+    MINIO_ENDPOINT = resolve_storage_endpoint()
     if not MINIO_ENDPOINT:
         raise RuntimeError("CRITICAL: Storage endpoint is missing. Set MINIO_ENDPOINT or AWS_ENDPOINT_URL.")
 
@@ -117,6 +148,7 @@ class Config:
         or "/api/images"
     )
     AWS_REGION = resolve_storage_region()
+    S3_ADDRESSING_STYLE = resolve_s3_addressing_style(MINIO_ENDPOINT)
     
     # App General
     DEBUG = _strtobool(os.environ.get("DEBUG", "False"))

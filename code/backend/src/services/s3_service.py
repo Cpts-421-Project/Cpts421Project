@@ -40,17 +40,18 @@ def get_s3_client():
     """Initializes and caches the Boto3 S3 client using application config."""
     global s3_client
     if s3_client is None:
+        addressing_style = getattr(config, "S3_ADDRESSING_STYLE", "path")
         try:
             boto_config = Config(
                 signature_version='s3v4',
-                s3={'addressing_style': 'path'},
+                s3={'addressing_style': addressing_style},
                 request_checksum_calculation='when_required',
                 response_checksum_validation='when_required',
             )
         except TypeError:
             boto_config = Config(
                 signature_version='s3v4',
-                s3={'addressing_style': 'path'},
+                s3={'addressing_style': addressing_style},
             )
         s3_client = boto3.client(
             's3',
