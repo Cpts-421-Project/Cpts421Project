@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import List, Literal, Optional
 from datetime import timedelta
 
-from fastapi import FastAPI, HTTPException, Query, Depends, Request, Response, UploadFile, File, status
+from fastapi import FastAPI, HTTPException, Query, Depends, Request, Response, UploadFile, File, status, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
@@ -64,6 +64,7 @@ from .bot_defense import (
     password_reset_rate_limiter,
     EXPLOIT_PROBE_PATHS,
 )
+from .services.bulk_import_service import import_objects_from_excel
 
 from contextlib import asynccontextmanager
 
@@ -122,7 +123,7 @@ async def logging_middleware(request: Request, call_next):
 
 # Rate limiter middleware
 RATE_LIMIT_WINDOW = 60  # seconds
-RATE_LIMIT_MAX = 120    # max requests per window per IP
+RATE_LIMIT_MAX = 3000    # max requests per window per IP
 MAX_RATE_LIMIT_STORE = 10000  # Cap maximum tracked IPs to prevent memory exhaustion DoS
 _rate_limit_store: dict = {}
 _last_rate_limit_cleanup = 0.0
@@ -813,6 +814,24 @@ async def search_objects(
         skip=skip,
         limit=limit,
     )
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+@app.post("/objects/bulk-import")
+async def bulk_import_objects(
+    file: UploadFile = File(...),
+    dry_run: bool = Form(True),
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user),
+):
+    if not current_user.is_admin:
+        raise BaseAppException("Admin access required.", 403)
+    if not file.filename.lower().endswith(".xlsx"):
+        raise BaseAppException("Please upload an .xlsx file.", 400)
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise BaseAppException("File too large (5 MB max).", 400)
+    return await run_in_threadpool(import_objects_from_excel, db, data, dry_run)
 
 
 @app.get("/objects/map", response_model=List[ObjectMapResponse])

@@ -25,6 +25,7 @@ const Layout = () => {
                         {isAdmin && (
                             <div className="flex flex-wrap items-center gap-1.5 pl-4 ml-2 border-l border-gray-200">
                                 <NavLink to="/objects/new" end className={navLinkClass}>+ Add Artifact</NavLink>
+                                <NavLink to="/objects/bulk-upload" end className={navLinkClass}>+ Bulk Add Artifacts</NavLink>
                                 <NavLink to="/admin/discover" className={navLinkClass}>Discover Artifacts</NavLink>
                                 <NavLink to="/admin/review" className={navLinkClass}>Review Queue</NavLink>
                                 {isSuperAdmin && (
