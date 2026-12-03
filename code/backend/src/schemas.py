@@ -208,6 +208,12 @@ class ObjectMapResponse(BaseModel):
     longitude: Optional[float]
     model_config = ConfigDict(from_attributes=True)
 
+class CatalogSummaryResponse(BaseModel):
+    artifacts: int
+    museums: int
+    locations: int
+    materials: int
+
 class ObjectDetailResponse(ObjectBase):
     id: int
     review_status: str = "pending"

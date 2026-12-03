@@ -40,6 +40,10 @@ const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.get.mockResolvedValue({
+    status: 200,
+    data: { artifacts: 61, museums: 3, locations: 18, materials: 12 },
+  });
   globalThis.fetch = vi.fn().mockResolvedValue(new Response('', { status: 404 }));
   authState.user = { username: 'curator' };
   authState.isAdmin = true;
@@ -391,7 +395,7 @@ describe('EditObjectPage & LoginPage Labels, 0 CE & Alerts', () => {
 });
 
 describe('Contact Email Button (Layout & LandingPage)', () => {
-  it('LayoutAndLandingPage_onHomeRoute_renderMailtoContactButtonsWithMatchingAccessibleNames', () => {
+  it('LayoutAndLandingPage_onHomeRoute_renderMailtoContactButtonsWithMatchingAccessibleNames', async () => {
     // Arrange & Act
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -414,6 +418,7 @@ describe('Contact Email Button (Layout & LandingPage)', () => {
       expect(icon).toHaveAttribute('aria-hidden', 'true');
     }
     expect(screen.getByText('hallie.meredith@wsu.edu')).toBeInTheDocument();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
   });
 
   it('Layout_acrossGuestLoginAndAdminRoutes_preservesNativeLinkSemanticsWithoutAriaCurrentOrRoleButton', () => {
@@ -487,8 +492,77 @@ describe('Contact Email Button (Layout & LandingPage)', () => {
   });
 });
 
+describe('LandingPage Seeing Ancient Work & Running Totals', () => {
+  it('LandingPage_onRender_displaysSeeingAncientWorkTitleAndRunningTotals', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({
+      status: 200,
+      data: { artifacts: 1240, museums: 5, locations: 42, materials: 14 },
+    });
+
+    // Act
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert
+    expect(screen.getByRole('heading', { name: 'Seeing Ancient Work', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Explore Collection' })).toHaveAttribute('href', '/search');
+    expect(screen.getByRole('link', { name: 'View Map' })).toHaveAttribute('href', '/map');
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith('/objects/summary');
+      expect(screen.getByText('1,240')).toBeInTheDocument();
+    });
+    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('14')).toBeInTheDocument();
+    expect(screen.getByText('Artifacts')).toBeInTheDocument();
+    expect(screen.getByText('Museums')).toBeInTheDocument();
+    expect(screen.getByText('Locations')).toBeInTheDocument();
+    expect(screen.getByText('Materials')).toBeInTheDocument();
+  });
+
+  it('LandingPage_on204Response_rendersPlaceholderDashesWithoutError', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({ status: 204, data: null });
+
+    // Act
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith('/objects/summary');
+    });
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('LandingPage_onSummaryFetchError_surfacesRoleAlertWithoutCrashing', async () => {
+    // Arrange
+    api.get.mockRejectedValueOnce(new Error('Network error'));
+
+    // Act
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Live collection totals are temporarily unavailable.');
+  });
+});
+
 describe('LandingPage Creators Section', () => {
-  it('LandingPage_onRender_displaysCreatorsAndProjectSponsorInSemanticList', () => {
+  it('LandingPage_onRender_displaysCreatorsAndProjectSponsorInSemanticList', async () => {
     // Arrange & Act
     render(
       <MemoryRouter>
@@ -497,6 +571,7 @@ describe('LandingPage Creators Section', () => {
     );
 
     // Assert
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
     expect(screen.getByRole('heading', { name: 'Creators', level: 2 })).toBeInTheDocument();
     const creatorsList = screen.getByRole('list');
     expect(creatorsList).toBeInTheDocument();
@@ -507,7 +582,7 @@ describe('LandingPage Creators Section', () => {
     expect(screen.getByText('Project Sponsor')).toBeInTheDocument();
   });
 
-  it('LandingPage_headingHierarchy_preservesSingleH1AndSequentialH2H3Levels', () => {
+  it('LandingPage_headingHierarchy_preservesSingleH1AndSequentialH2H3Levels', async () => {
     // Arrange & Act
     const { container } = render(
       <MemoryRouter>
@@ -516,6 +591,7 @@ describe('LandingPage Creators Section', () => {
     );
 
     // Assert: Single <h1> and no skipped heading levels (no <h4>/<h5>/<h6> without <h3>)
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
     const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
     const levels = headings.map((h) => Number(h.tagName.slice(1)));
     expect(levels.filter((lvl) => lvl === 1)).toHaveLength(1);
@@ -524,7 +600,7 @@ describe('LandingPage Creators Section', () => {
     }
   });
 
-  it('LandingPage_scrollContainer_remainsBlockMainWithoutFlexColClipping', () => {
+  it('LandingPage_scrollContainer_remainsBlockMainWithoutFlexColClipping', async () => {
     // Arrange & Act
     render(
       <MemoryRouter>
@@ -533,6 +609,7 @@ describe('LandingPage Creators Section', () => {
     );
 
     // Assert: INV-UI-03 block scroll container check
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
     const main = screen.getByRole('main');
     expect(main).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
     expect(main).not.toHaveClass('flex-col');

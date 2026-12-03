@@ -254,6 +254,14 @@ class ObjectService:
             app_logger.error("Database map data query failed", exc_info=True)
             raise BaseAppException("Internal database error fetching map data", 500)
 
+    def get_catalog_summary(self) -> dict:
+        """Return live running totals for the public landing page."""
+        try:
+            return self.repo.get_catalog_summary()
+        except SQLAlchemyError:
+            app_logger.error("Database catalog summary query failed", exc_info=True)
+            raise BaseAppException("Internal database error fetching catalog summary", 500)
+
     def get_all_tags(self) -> List[str]:
         """All unique tag names."""
         try:

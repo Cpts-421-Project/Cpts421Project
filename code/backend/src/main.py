@@ -28,6 +28,7 @@ from .schemas import (
     MessageResponse,
     ObjectCreate,
     ObjectUpdate,
+    CatalogSummaryResponse,
     ReviewUpdate,
     PredefinedMuseumResponse,
     DiscoveryPresetResponse,
@@ -832,6 +833,12 @@ async def bulk_import_objects(
     if len(data) > MAX_UPLOAD_BYTES:
         raise BaseAppException("File too large (5 MB max).", 400)
     return await run_in_threadpool(import_objects_from_excel, db, data, dry_run)
+
+
+@app.get("/objects/summary", response_model=CatalogSummaryResponse)
+async def get_catalog_summary(db: Session = Depends(get_db)):
+    service = ObjectService(db)
+    return await run_in_threadpool(service.get_catalog_summary)
 
 
 @app.get("/objects/map", response_model=List[ObjectMapResponse])

@@ -1172,6 +1172,99 @@ class TestDeleteObject:
         assert "database error" in res.json()["detail"].lower()
 
 
+class TestCatalogSummary:
+    """Tests for GET /objects/summary running totals."""
+
+    def test_getCatalogSummary_withAcceptedObjects_returnsDistinctCountsExcludingPendingAndUnknown(self, client):
+        # Arrange: seed extra accepted + pending objects with duplicate case/whitespace and 'Unknown'
+        db = TestingSessionLocal()
+        try:
+            db.add_all([
+                Object(
+                    object_type="Glass Vessel",
+                    material="  clay ",
+                    findspot=" Rome ",
+                    present_location="Metropolitan Museum of Art, New York",
+                    date_display="c. 100 CE",
+                    date_start=100,
+                    date_end=100,
+                    inventory_number="SUM-001",
+                    review_status="accepted",
+                ),
+                Object(
+                    object_type="Bronze Chisel",
+                    material="Unknown",
+                    findspot="Pompeii",
+                    present_location="  metropolitan museum of art, new york  ",
+                    date_display="c. 79 CE",
+                    date_start=79,
+                    date_end=79,
+                    inventory_number="SUM-002",
+                    review_status="accepted",
+                ),
+                Object(
+                    object_type="Pending Relief",
+                    material="Obsidian",
+                    findspot="Athens",
+                    present_location="British Museum, London",
+                    date_display="c. 400 BCE",
+                    date_start=-400,
+                    date_end=-400,
+                    inventory_number="SUM-003",
+                    review_status="pending",
+                ),
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        # Act
+        res = client.get("/objects/summary")
+
+        # Assert: 2 baseline accepted (Vase: Clay/Rome, Coin: Gold/Alexandria) + 2 new accepted = 4
+        # Pending 'Obsidian'/'Athens'/'British Museum, London' is excluded; 'Unknown' material excluded
+        assert res.status_code == 200
+        assert res.json() == {
+            "artifacts": 4,
+            "museums": 1,
+            "locations": 3,
+            "materials": 2,
+        }
+
+    def test_getCatalogSummary_withEmptyDatabase_returnsAllZeros(self, client):
+        # Arrange: clear all objects
+        db = TestingSessionLocal()
+        try:
+            db.query(Object).delete()
+            db.commit()
+        finally:
+            db.close()
+
+        # Act
+        res = client.get("/objects/summary")
+
+        # Assert
+        assert res.status_code == 200
+        assert res.json() == {
+            "artifacts": 0,
+            "museums": 0,
+            "locations": 0,
+            "materials": 0,
+        }
+
+    def test_getCatalogSummary_onDatabaseError_returns500(self, client):
+        # Arrange
+        from sqlalchemy.exc import SQLAlchemyError
+
+        with patch("src.repositories.object_repository.ObjectRepository.get_catalog_summary", side_effect=SQLAlchemyError("DB error")):
+            # Act
+            res = client.get("/objects/summary")
+
+        # Assert
+        assert res.status_code == 500
+        assert "database error" in res.json()["detail"].lower()
+
+
 
 
 
