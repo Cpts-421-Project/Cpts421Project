@@ -94,7 +94,9 @@ def get_default_admins() -> List[Dict[str, str]]:
         {
             "email": "keagen@tarmori.com",
             "username": "keagen",
-            "password": keagen_pw,}
+            "password": keagen_pw,
+            "role": "admin",
+        },
     ]
 
 
@@ -202,7 +204,7 @@ def seed_admin_users(engine: Engine) -> None:
     try:
         for admin in get_default_admins():
             existing = session.query(User).filter(User.email == admin["email"]).first()
-            target_role = admin.get("role", "super_admin")
+            target_role = admin.get("role", "admin")
             if not existing:
                 password_bytes = admin["password"].encode("utf-8")
                 hashed_pw = bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
@@ -217,11 +219,18 @@ def seed_admin_users(engine: Engine) -> None:
                 session.commit()
                 logger.info("Created %s user: %s (%s)", target_role, admin["username"], admin["email"])
             else:
-                if existing.role != target_role or not existing.is_admin:
-                    existing.role = target_role
+                needs_super_upgrade = target_role == "super_admin" and (existing.role != "super_admin" or not existing.is_admin)
+                needs_admin_repair = existing.role not in ("admin", "super_admin") or not existing.is_admin
+                if needs_super_upgrade:
+                    existing.role = "super_admin"
                     existing.is_admin = True
                     session.commit()
-                    logger.info("Upgraded existing admin user to %s: %s (%s)", target_role, admin["username"], admin["email"])
+                    logger.info("Upgraded existing admin user to super_admin: %s (%s)", admin["username"], admin["email"])
+                elif needs_admin_repair:
+                    existing.role = target_role if existing.role not in ("admin", "super_admin") else existing.role
+                    existing.is_admin = True
+                    session.commit()
+                    logger.info("Repaired existing admin user role (%s): %s (%s)", existing.role, admin["username"], admin["email"])
                 else:
                     logger.info("Admin user already exists: %s (%s)", admin["username"], admin["email"])
     except Exception as exc:

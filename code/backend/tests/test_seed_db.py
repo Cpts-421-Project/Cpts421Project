@@ -104,10 +104,11 @@ def test_seedAdminUsers_freshDb_createsAdmins(sqlite_test_engine):
     summary = get_database_summary(engine)
 
     # Assert
-    assert summary["total_users"] == 2
+    assert summary["total_users"] == 3
     by_username = {u["username"]: u for u in summary["users"]}
     assert by_username["halliemeredith"]["role"] == "super_admin"
     assert by_username["asafKedar"]["role"] == "super_admin"
+    assert by_username["keagen"]["role"] == "admin"
 
 
 def test_seedAdminUsers_existingLegacyAdmin_upgradesRoleToSuperAdminPreservingHash(sqlite_test_engine):
@@ -155,7 +156,7 @@ def test_seedAdminUsers_calledTwice_isIdempotent(sqlite_test_engine):
     summary = get_database_summary(engine)
 
     # Assert: no duplicate admins created
-    assert summary["total_users"] == 2
+    assert summary["total_users"] == 3
 
 
 def test_runSeeder_verifyOnly_doesNotMutateDatabase(sqlite_test_engine, sample_sql_file):
