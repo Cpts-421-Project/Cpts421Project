@@ -723,6 +723,7 @@ class TestPersistentDiscoveryKeywords:
         assert "glass" in saved_lower
         assert "workshop" in saved_lower
         assert len(museum_discovery_service.DEFAULT_KEYWORDS) == 62
+        assert saved == sorted(saved, key=lambda kw: (kw.lower(), kw))
         assert all(m["default_keywords"] == saved for m in museums)
 
         # Assert search endpoint accepts all 62 keywords at once without 422

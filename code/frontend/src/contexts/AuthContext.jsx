@@ -23,7 +23,14 @@ export const AuthProvider = ({ children }) => {
 
     const login = async (username, password, honeypot = "") => {
         const response = await api.post('/auth/login', { username, password, honeypot });
-        setUser({ username: response.data.username || username, is_admin: response.data.is_admin });
+        setUser({
+            id: response.data.id ?? null,
+            username: response.data.username || username,
+            email: response.data.email || null,
+            is_admin: response.data.is_admin,
+            role: response.data.role || (response.data.is_admin ? 'admin' : 'viewer'),
+            is_super_admin: Boolean(response.data.is_super_admin || response.data.role === 'super_admin'),
+        });
         return response.data;
     };
 
@@ -36,8 +43,11 @@ export const AuthProvider = ({ children }) => {
         return <div>Loading...</div>; // or a spinner
     }
 
+    const isAdmin = Boolean(user?.is_admin || user?.role === 'admin' || user?.role === 'super_admin');
+    const isSuperAdmin = Boolean(user?.role === 'super_admin' || user?.is_super_admin);
+
     return (
-        <AuthContext.Provider value={{ user, login, logout, isAdmin: user?.is_admin }}>
+        <AuthContext.Provider value={{ user, login, logout, isAdmin, isSuperAdmin }}>
             {children}
         </AuthContext.Provider>
     );

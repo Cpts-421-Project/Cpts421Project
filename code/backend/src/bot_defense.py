@@ -208,6 +208,169 @@ bot_jail = BotJail()
 login_rate_limiter = LoginRateLimiter()
 
 
+class PasswordResetRateLimiter:
+    """
+    Bounded per-IP and per-identifier rate limiter for password reset requests & confirmations.
+    - Request endpoint: max 5 requests per 15 minutes per IP; per-identifier 60s cooldown & max 3 per 15 min
+      (suppresses duplicate email dispatch silently to prevent account enumeration).
+    - Confirm endpoint: max 5 attempts per 60s per IP and 15-minute lockout after 5 failed tokens.
+    """
+
+    def __init__(
+        self,
+        request_window_seconds: float = 900.0,
+        max_requests_per_ip: int = 5,
+        identifier_cooldown_seconds: float = 60.0,
+        max_emails_per_identifier: int = 3,
+        confirm_window_seconds: float = 60.0,
+        max_confirm_per_window: int = 5,
+        max_confirm_failures: int = 5,
+        lockout_duration_seconds: float = 900.0,
+        max_capacity: int = 5000,
+    ):
+        self.request_window_seconds = request_window_seconds
+        self.max_requests_per_ip = max_requests_per_ip
+        self.identifier_cooldown_seconds = identifier_cooldown_seconds
+        self.max_emails_per_identifier = max_emails_per_identifier
+        self.confirm_window_seconds = confirm_window_seconds
+        self.max_confirm_per_window = max_confirm_per_window
+        self.max_confirm_failures = max_confirm_failures
+        self.lockout_duration_seconds = lockout_duration_seconds
+        self.max_capacity = max_capacity
+
+        self._reset_requests_by_ip: Dict[str, List[float]] = {}
+        self._reset_requests_by_identifier: Dict[str, List[float]] = {}
+        self._confirm_requests_by_ip: Dict[str, List[float]] = {}
+        self._confirm_failures_by_ip: Dict[str, Dict[str, Any]] = {}
+        self._last_cleanup = 0.0
+
+    def _evict_list_map(self, store: Dict[str, List[float]], window: float, now: float) -> None:
+        expired = [k for k, ts in store.items() if not ts or (now - ts[-1] >= window)]
+        for k in expired:
+            store.pop(k, None)
+        if len(store) >= self.max_capacity:
+            overflow = len(store) - (self.max_capacity // 2)
+            for k in list(store.keys())[:overflow]:
+                store.pop(k, None)
+
+    def cleanup_expired(self, now: Optional[float] = None) -> None:
+        current_time = now if now is not None else time.time()
+        total_entries = (
+            len(self._reset_requests_by_ip)
+            + len(self._reset_requests_by_identifier)
+            + len(self._confirm_requests_by_ip)
+            + len(self._confirm_failures_by_ip)
+        )
+        if current_time - self._last_cleanup < 30.0 and total_entries < self.max_capacity:
+            return
+        self._last_cleanup = current_time
+
+        self._evict_list_map(self._reset_requests_by_ip, self.request_window_seconds, current_time)
+        self._evict_list_map(self._reset_requests_by_identifier, self.request_window_seconds, current_time)
+        self._evict_list_map(self._confirm_requests_by_ip, self.confirm_window_seconds, current_time)
+
+        expired_locks = [
+            ip for ip, data in self._confirm_failures_by_ip.items()
+            if data.get("lockout_until", 0.0) <= current_time and data.get("failures", 0) == 0
+        ]
+        for ip in expired_locks:
+            self._confirm_failures_by_ip.pop(ip, None)
+        if len(self._confirm_failures_by_ip) >= self.max_capacity:
+            overflow = len(self._confirm_failures_by_ip) - (self.max_capacity // 2)
+            for k in list(self._confirm_failures_by_ip.keys())[:overflow]:
+                self._confirm_failures_by_ip.pop(k, None)
+
+    def check_request_allowed(
+        self, client_ip: str, identifier: Optional[str] = None
+    ) -> Tuple[bool, bool, Optional[str]]:
+        """
+        Validate password reset request rate limits.
+        Returns (ip_allowed, should_dispatch_email, error_detail).
+        """
+        now = time.time()
+        self.cleanup_expired(now)
+
+        ip_timestamps = [
+            t for t in self._reset_requests_by_ip.get(client_ip, [])
+            if now - t < self.request_window_seconds
+        ]
+        if len(ip_timestamps) >= self.max_requests_per_ip:
+            return (
+                False,
+                False,
+                "Too many password reset requests from this IP. Please try again later.",
+            )
+
+        ip_timestamps.append(now)
+        self._reset_requests_by_ip[client_ip] = ip_timestamps
+
+        should_dispatch = True
+        if identifier:
+            id_key = identifier.strip().lower()
+            id_timestamps = [
+                t for t in self._reset_requests_by_identifier.get(id_key, [])
+                if now - t < self.request_window_seconds
+            ]
+            if id_timestamps and (now - id_timestamps[-1] < self.identifier_cooldown_seconds):
+                should_dispatch = False
+            elif len(id_timestamps) >= self.max_emails_per_identifier:
+                should_dispatch = False
+            else:
+                id_timestamps.append(now)
+                self._reset_requests_by_identifier[id_key] = id_timestamps
+
+        return True, should_dispatch, None
+
+    def check_confirm_allowed(self, client_ip: str) -> Tuple[bool, Optional[str]]:
+        """Validate password reset confirmation rate limit & failure lockout."""
+        now = time.time()
+        self.cleanup_expired(now)
+
+        lock_info = self._confirm_failures_by_ip.get(client_ip)
+        if lock_info and now < lock_info.get("lockout_until", 0.0):
+            remaining = int(lock_info["lockout_until"] - now)
+            return (
+                False,
+                f"Too many invalid reset attempts from this IP. Temporarily locked out for {remaining} seconds.",
+            )
+
+        timestamps = [
+            t for t in self._confirm_requests_by_ip.get(client_ip, [])
+            if now - t < self.confirm_window_seconds
+        ]
+        if len(timestamps) >= self.max_confirm_per_window:
+            return (
+                False,
+                "Too many password reset confirmation attempts. Please wait a minute before trying again.",
+            )
+
+        timestamps.append(now)
+        self._confirm_requests_by_ip[client_ip] = timestamps
+        return True, None
+
+    def record_confirm_failure(self, client_ip: str) -> None:
+        """Record a failed token confirmation attempt for IP lockout tracking."""
+        now = time.time()
+        data = self._confirm_failures_by_ip.setdefault(client_ip, {"failures": 0, "lockout_until": 0.0})
+        data["failures"] += 1
+        if data["failures"] >= self.max_confirm_failures:
+            data["lockout_until"] = now + self.lockout_duration_seconds
+
+    def record_confirm_success(self, client_ip: str) -> None:
+        """Clear confirmation failure state on successful reset."""
+        self._confirm_failures_by_ip.pop(client_ip, None)
+
+    def clear(self) -> None:
+        """Clear all password reset rate limiter state (for test isolation)."""
+        self._reset_requests_by_ip.clear()
+        self._reset_requests_by_identifier.clear()
+        self._confirm_requests_by_ip.clear()
+        self._confirm_failures_by_ip.clear()
+
+
+password_reset_rate_limiter = PasswordResetRateLimiter()
+
+
 def extract_client_ip(request: Request) -> str:
     """
     Safely extract client IP address.
@@ -238,3 +401,4 @@ def reset_bot_defense_state() -> None:
     """Reset all in-memory bot defense state (for test isolation)."""
     bot_jail.clear()
     login_rate_limiter.clear()
+    password_reset_rate_limiter.clear()

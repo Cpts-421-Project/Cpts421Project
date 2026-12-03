@@ -287,7 +287,7 @@ const SearchPage = () => {
                                     <option value="date:asc">Date (Earliest First)</option>
                                     <option value="date:desc">Date (Latest First)</option>
                                     <option value="location:asc">Geographic Location (A–Z)</option>
-                                    <option value="material:asc">Medium / Material (A–Z)</option>
+                                    <option value="material:asc">Material (A–Z)</option>
                                 </select>
                             </div>
                         </div>

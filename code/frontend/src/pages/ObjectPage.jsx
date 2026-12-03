@@ -407,7 +407,7 @@ const ObjectPage = () => {
                             </h2>
                             <dl className="grid grid-cols-1 gap-y-2 text-sm">
                                 <div className="grid grid-cols-3 gap-2">
-                                    <dt className="text-gray-500">Material(s)</dt>
+                                    <dt className="text-gray-500">Material</dt>
                                     <dd className="col-span-2 font-medium text-gray-900">{object.material || 'N/A'}</dd>
                                 </div>
                                 {object.dimensions_display && (

@@ -105,9 +105,40 @@ def test_seedAdminUsers_freshDb_createsAdmins(sqlite_test_engine):
 
     # Assert
     assert summary["total_users"] == 2
-    usernames = [u["username"] for u in summary["users"]]
-    assert "halliemeredith" in usernames
-    assert "asafKedar" in usernames
+    by_username = {u["username"]: u for u in summary["users"]}
+    assert by_username["halliemeredith"]["role"] == "super_admin"
+    assert by_username["asafKedar"]["role"] == "super_admin"
+
+
+def test_seedAdminUsers_existingLegacyAdmin_upgradesRoleToSuperAdminPreservingHash(sqlite_test_engine):
+    # Arrange: insert founder with legacy 'admin' role and known password_hash
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    session.add(
+        User(
+            email="Hallie.Meredith@lincoln.oxon.org",
+            username="halliemeredith",
+            password_hash="legacy-hash-preserved",
+            is_admin=True,
+            role="admin",
+        )
+    )
+    session.commit()
+    session.close()
+
+    # Act
+    seed_admin_users(engine)
+
+    # Assert: upgraded to super_admin without overwriting existing password_hash
+    session = Session()
+    hallie = session.query(User).filter(User.username == "halliemeredith").one()
+    asaf = session.query(User).filter(User.username == "asafKedar").one()
+    assert hallie.role == "super_admin"
+    assert hallie.is_admin is True
+    assert hallie.password_hash == "legacy-hash-preserved"
+    assert asaf.role == "super_admin"
+    session.close()
 
 
 # =====================================================================

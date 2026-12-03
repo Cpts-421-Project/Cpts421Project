@@ -2,14 +2,107 @@ import re
 from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Any, List, Optional, Literal
+from .auth import validate_password_strength
 from .services.s3_service import normalize_bucket_url_to_proxy
 from .url_validator import is_safe_image_url
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+StaffRole = Literal["admin", "super_admin"]
+
 
 class UserLogin(BaseModel):
     username: str
     password: str
     honeypot: Optional[str] = None
     website: Optional[str] = None
+
+
+class AdminUserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=12, max_length=72)
+    role: StaffRole = "admin"
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        if _CONTROL_CHAR_RE.search(v):
+            raise ValueError("Username contains invalid control characters.")
+        cleaned = v.strip()
+        if len(cleaned) < 3 or len(cleaned) > 50:
+            raise ValueError("Username must be between 3 and 50 characters.")
+        if not _USERNAME_RE.match(cleaned):
+            raise ValueError("Username may only contain letters, numbers, underscores, hyphens, and periods.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        if _CONTROL_CHAR_RE.search(v):
+            raise ValueError("Email contains invalid control characters.")
+        cleaned = v.strip().lower()
+        if len(cleaned) < 5 or len(cleaned) > 255 or not _EMAIL_RE.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return validate_password_strength(v)
+
+
+class AdminUserResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+    role: str
+    is_admin: bool
+    is_super_admin: bool
+    created_at: Optional[Any] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PasswordResetRequestSchema(BaseModel):
+    identifier: str = Field(..., min_length=1, max_length=255)
+    honeypot: Optional[str] = None
+    website: Optional[str] = None
+
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, v: str) -> str:
+        if _CONTROL_CHAR_RE.search(v):
+            raise ValueError("Identifier contains invalid control characters.")
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Username or email is required.")
+        return cleaned
+
+
+class PasswordResetConfirmSchema(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    new_password: str = Field(..., min_length=12, max_length=72)
+    honeypot: Optional[str] = None
+    website: Optional[str] = None
+
+    @field_validator("token")
+    @classmethod
+    def validate_token(cls, v: str) -> str:
+        if _CONTROL_CHAR_RE.search(v):
+            raise ValueError("Reset token contains invalid control characters.")
+        cleaned = v.strip()
+        if len(cleaned) < 16:
+            raise ValueError("Invalid password reset token.")
+        return cleaned
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return validate_password_strength(v)
+
+
+class MessageResponse(BaseModel):
+    message: str
 
 class ImageCreate(BaseModel):
     file_url: str = ""

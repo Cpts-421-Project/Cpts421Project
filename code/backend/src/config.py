@@ -1,5 +1,23 @@
 import os
-from distutils.util import strtobool
+from urllib.parse import urlparse
+
+
+def _strtobool(val: str) -> bool:
+    """Convert truthy/falsy environment string values to bool without distutils."""
+    return str(val).strip().lower() in {"1", "true", "t", "yes", "y", "on"}
+
+
+def validate_public_app_url(raw_url: str, is_production: bool) -> str:
+    """Validate PUBLIC_APP_URL scheme and host; production requires strictly https://."""
+    cleaned = (raw_url or "").strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    allowed_schemes = {"https"} if is_production else {"http", "https"}
+    if parsed.scheme.lower() not in allowed_schemes or not parsed.netloc:
+        expected = "https://" if is_production else "http:// or https://"
+        raise RuntimeError(f"CRITICAL: PUBLIC_APP_URL must use {expected} and include a valid host.")
+    return cleaned
 
 class Config:
     """Environment configuration manager."""
@@ -80,11 +98,29 @@ class Config:
     AWS_REGION = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "auto"))
     
     # App General
-    DEBUG = bool(strtobool(os.environ.get("DEBUG", "False")))
+    DEBUG = _strtobool(os.environ.get("DEBUG", "False"))
     IS_PRODUCTION = bool(
         os.environ.get("RAILWAY_ENVIRONMENT")
         or os.environ.get("ENVIRONMENT") == "production"
     )
+
+    # Password Reset & Outbound Email (never derived from untrusted Host headers)
+    PASSWORD_RESET_EXPIRE_MINUTES = max(1, int(os.environ.get("PASSWORD_RESET_EXPIRE_MINUTES", "15")))
+    _RAW_PUBLIC_APP_URL = os.environ.get("PUBLIC_APP_URL")
+    if _RAW_PUBLIC_APP_URL is not None:
+        PUBLIC_APP_URL = validate_public_app_url(_RAW_PUBLIC_APP_URL, IS_PRODUCTION)
+    else:
+        PUBLIC_APP_URL = "" if IS_PRODUCTION else "http://localhost:3000"
+
+    SMTP_HOST = (os.environ.get("SMTP_HOST") or "").strip()
+    SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+    SMTP_USERNAME = (os.environ.get("SMTP_USERNAME") or "").strip()
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD") or ""
+    SMTP_FROM_EMAIL = (os.environ.get("SMTP_FROM_EMAIL") or "").strip()
+    SMTP_USE_TLS = _strtobool(os.environ.get("SMTP_USE_TLS", "True"))
+    SMTP_USE_SSL = _strtobool(os.environ.get("SMTP_USE_SSL", "False"))
+    SMTP_TIMEOUT_SECONDS = max(1, int(os.environ.get("SMTP_TIMEOUT_SECONDS", "10")))
+    RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
 
     # CORS — comma-separated origins; defaults cover local dev
     ALLOWED_ORIGINS = [

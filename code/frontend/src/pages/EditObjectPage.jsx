@@ -269,7 +269,7 @@ const EditObjectPage = () => {
                             <input id="edit-present-location" type="text" name="present_location" value={formData.present_location} onChange={handleChange} className={inputClass} placeholder="e.g. Museo Biblioteca Apostolica Vaticana, Vatican City" />
                         </div>
                         <div>
-                            <label htmlFor="edit-material" className="block text-sm font-medium text-gray-700">Material / Materials</label>
+                            <label htmlFor="edit-material" className="block text-sm font-medium text-gray-700">Material</label>
                             <input id="edit-material" type="text" name="material" value={formData.material} onChange={handleChange} className={inputClass} placeholder="e.g. Gold-glass, Clay" />
                         </div>
 

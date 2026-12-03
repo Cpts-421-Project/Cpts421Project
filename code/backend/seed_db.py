@@ -72,11 +72,13 @@ def get_default_admins() -> List[Dict[str, str]]:
             "email": "Hallie.Meredith@lincoln.oxon.org",
             "username": "halliemeredith",
             "password": hallie_pw,
+            "role": "super_admin",
         },
         {
             "email": "asaf.kedar1@gmail.com",
             "username": "asafKedar",
             "password": asaf_pw,
+            "role": "super_admin",
         },
     ]
 
@@ -185,6 +187,7 @@ def seed_admin_users(engine: Engine) -> None:
     try:
         for admin in get_default_admins():
             existing = session.query(User).filter(User.email == admin["email"]).first()
+            target_role = admin.get("role", "super_admin")
             if not existing:
                 password_bytes = admin["password"].encode("utf-8")
                 hashed_pw = bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
@@ -193,12 +196,19 @@ def seed_admin_users(engine: Engine) -> None:
                     username=admin["username"],
                     password_hash=hashed_pw,
                     is_admin=True,
+                    role=target_role,
                 )
                 session.add(new_user)
                 session.commit()
-                logger.info("Created admin user: %s (%s)", admin["username"], admin["email"])
+                logger.info("Created %s user: %s (%s)", target_role, admin["username"], admin["email"])
             else:
-                logger.info("Admin user already exists: %s (%s)", admin["username"], admin["email"])
+                if existing.role != target_role or not existing.is_admin:
+                    existing.role = target_role
+                    existing.is_admin = True
+                    session.commit()
+                    logger.info("Upgraded existing admin user to %s: %s (%s)", target_role, admin["username"], admin["email"])
+                else:
+                    logger.info("Admin user already exists: %s (%s)", admin["username"], admin["email"])
     except Exception as exc:
         session.rollback()
         logger.error("Error seeding admin users: %s", exc)
@@ -399,8 +409,11 @@ def get_database_summary(engine: Engine) -> Dict[str, Any]:
         summary["total_image_tags"] = session.query(func.count()).select_from(image_tags).scalar() or 0
         summary["total_users"] = session.query(func.count(User.id)).scalar() or 0
         
-        users = session.query(User.username, User.email, User.is_admin).all()
-        summary["users"] = [{"username": u[0], "email": u[1], "is_admin": u[2]} for u in users]
+        users = session.query(User.username, User.email, User.is_admin, User.role).all()
+        summary["users"] = [
+            {"username": u[0], "email": u[1], "is_admin": u[2], "role": u[3]}
+            for u in users
+        ]
     finally:
         session.close()
 

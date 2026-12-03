@@ -213,6 +213,18 @@ describe('SearchPage Sorting & 0 CE Filter', () => {
 
     const sortSelect = screen.getByLabelText('Sort by');
     expect(sortSelect).toHaveValue('title:asc');
+    expect(screen.getByRole('option', { name: 'Material (A–Z)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Medium/i })).not.toBeInTheDocument();
+
+    fireEvent.change(sortSelect, { target: { value: 'material:asc' } });
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        '/objects/search',
+        expect.objectContaining({
+          params: expect.objectContaining({ sort_by: 'material', sort_order: 'asc' }),
+        })
+      );
+    });
 
     fireEvent.change(sortSelect, { target: { value: 'date:asc' } });
     await waitFor(() => {

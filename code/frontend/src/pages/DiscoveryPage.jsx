@@ -9,7 +9,49 @@ import {
     streamDiscoverySearch,
 } from '../utils/discoveryStream';
 
-const DEFAULT_KEYWORDS = [
+const formatExcludedSummary = (duplicatesCount = 0, rejectedCount = 0) => {
+    const dupes = duplicatesCount ?? 0;
+    const rejected = rejectedCount ?? 0;
+    const existing = Math.max(0, dupes - rejected);
+    if (rejected > 0 && existing > 0) {
+        return `${rejected} previously rejected item(s) and ${existing} existing catalog item(s) excluded`;
+    }
+    return `${dupes} previously rejected item(s) excluded`;
+};
+
+const formatMuseumExcludedSegment = (duplicatesCount = 0, rejectedCount = 0) => {
+    const dupes = duplicatesCount ?? 0;
+    const rejected = rejectedCount ?? 0;
+    const existing = Math.max(0, dupes - rejected);
+    if (rejected > 0 && existing > 0) {
+        return `${rejected} previously rejected · ${existing} existing`;
+    }
+    return `${dupes} previously rejected`;
+};
+
+const sortKeywordsAlphabetically = (list) =>
+    Array.isArray(list)
+        ? [...list]
+              .filter((kw) => typeof kw === 'string' && kw.trim().length > 0)
+              .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+        : [];
+
+const DEFAULT_WORKER_SCORE = 35;
+
+const clampWorkerScore = (val) => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return DEFAULT_WORKER_SCORE;
+    return Math.max(0, Math.min(100, Math.round(num)));
+};
+
+const describeStrictnessTier = (score) => {
+    if (score >= 65) return 'Strict (High Confidence)';
+    if (score >= 35) return 'Balanced (Medium+ Confidence)';
+    if (score > 0) return 'Relaxed (Low+ Confidence)';
+    return 'Permissive (All Matches)';
+};
+
+const DEFAULT_KEYWORDS = sortKeywordsAlphabetically([
     'craftsman',
     'glass',
     'potter',
@@ -72,7 +114,7 @@ const DEFAULT_KEYWORDS = [
     'press',
     'grain',
     'Pygmalion',
-];
+]);
 
 const DEFAULT_WORKER_PRESETS = [
     {
@@ -205,7 +247,10 @@ const DEFAULT_WORKER_PRESETS = [
         recommended_date_start: -3000,
         recommended_date_end: 899,
     },
-];
+].map((preset) => ({
+    ...preset,
+    keywords: sortKeywordsAlphabetically(preset.keywords),
+}));
 
 const ERA_PRESETS = [
     { id: 'focus_0_899', label: '0–899 CE Focus', start: 0, end: 899 },
@@ -263,7 +308,7 @@ const DiscoveryPage = () => {
     const [presets, setPresets] = useState(DEFAULT_WORKER_PRESETS);
     const [activePresetId, setActivePresetId] = useState(null);
     const [searchMode, setSearchMode] = useState('worker_depictions');
-    const [strictWorkerFilter, setStrictWorkerFilter] = useState(false);
+    const [minWorkerScore, setMinWorkerScore] = useState(DEFAULT_WORKER_SCORE);
     const [confidenceFilter, setConfidenceFilter] = useState('all');
     const [keywordInput, setKeywordInput] = useState('');
     const [savingKeyword, setSavingKeyword] = useState(false);
@@ -310,7 +355,13 @@ const DiscoveryPage = () => {
             try {
                 setLoadingMuseums(true);
                 const response = await api.get('/admin/discovery/museums');
-                const list = Array.isArray(response.data) ? response.data : [];
+                const rawList = Array.isArray(response.data) ? response.data : [];
+                const list = rawList.map((m) => ({
+                    ...m,
+                    default_keywords: Array.isArray(m.default_keywords)
+                        ? sortKeywordsAlphabetically(m.default_keywords)
+                        : m.default_keywords,
+                }));
                 setMuseums(list);
                 if (list.length > 0) {
                     setSelectedMuseums(list.map((m) => m.id));
@@ -328,7 +379,7 @@ const DiscoveryPage = () => {
                     }
                 }
             } catch (err) {
-                setApiError(err.response?.data?.detail || 'Failed to load predefined museums.');
+                setApiError(err.response?.data?.detail || 'Failed to load museums.');
             } finally {
                 setLoadingMuseums(false);
             }
@@ -336,7 +387,12 @@ const DiscoveryPage = () => {
             try {
                 const presetResponse = await api.get('/admin/discovery/presets');
                 if (Array.isArray(presetResponse?.data) && presetResponse.data.length > 0) {
-                    setPresets(presetResponse.data);
+                    setPresets(
+                        presetResponse.data.map((p) => ({
+                            ...p,
+                            keywords: sortKeywordsAlphabetically(p.keywords || []),
+                        }))
+                    );
                 }
             } catch {
                 // Non-fatal: built-in worker presets remain available when offline or unmocked.
@@ -349,7 +405,7 @@ const DiscoveryPage = () => {
     const validateForm = (nextMuseums = selectedMuseums, nextKeywords = keywords, nextStart = dateStart, nextEnd = dateEnd) => {
         const errs = {};
         if (!nextMuseums || nextMuseums.length === 0) {
-            errs.museums = 'Select at least one predefined museum.';
+            errs.museums = 'Select at least one museum.';
         }
         if (!nextKeywords || nextKeywords.length === 0) {
             errs.keywords = 'Add at least one search keyword.';
@@ -363,8 +419,9 @@ const DiscoveryPage = () => {
     };
 
     const syncSavedKeywords = (nextList) => {
-        setKeywords(nextList);
-        setMuseums((prev) => prev.map((m) => ({ ...m, default_keywords: nextList })));
+        const sorted = sortKeywordsAlphabetically(nextList);
+        setKeywords(sorted);
+        setMuseums((prev) => prev.map((m) => ({ ...m, default_keywords: sorted })));
     };
 
     const handleToggleMuseum = (museumId) => {
@@ -393,9 +450,11 @@ const DiscoveryPage = () => {
 
         try {
             const response = await api.post('/admin/discovery/keywords', { keyword: trimmed });
-            const nextKeywords = Array.isArray(response?.data?.keywords)
-                ? response.data.keywords
-                : [...keywords, trimmed];
+            const nextKeywords = sortKeywordsAlphabetically(
+                Array.isArray(response?.data?.keywords)
+                    ? response.data.keywords
+                    : [...keywords, trimmed]
+            );
             syncSavedKeywords(nextKeywords);
             setActivePresetId(null);
             setKeywordInput('');
@@ -439,9 +498,10 @@ const DiscoveryPage = () => {
     };
 
     const handleApplyPreset = (preset) => {
+        const sortedPresetKeywords = sortKeywordsAlphabetically(preset.keywords || []);
         setActivePresetId(preset.id);
-        setKeywords([...(preset.keywords || [])]);
-        setKeywordStatus(`Loaded "${preset.name}" preset (${preset.keywords?.length || 0} keywords) for this search (saved list unchanged).`);
+        setKeywords(sortedPresetKeywords);
+        setKeywordStatus(`Loaded "${preset.name}" preset (${sortedPresetKeywords.length} keywords) for this search (saved list unchanged).`);
         if (validationErrors.keywords) {
             setValidationErrors((prev) => ({ ...prev, keywords: undefined }));
         }
@@ -450,7 +510,7 @@ const DiscoveryPage = () => {
     const handleUseAllSavedKeywords = () => {
         const saved = museums[0]?.default_keywords?.length ? museums[0].default_keywords : DEFAULT_KEYWORDS;
         setActivePresetId(null);
-        setKeywords([...saved]);
+        setKeywords(sortKeywordsAlphabetically(saved));
         setKeywordStatus('Using all saved discovery keywords.');
         if (validationErrors.keywords) {
             setValidationErrors((prev) => ({ ...prev, keywords: undefined }));
@@ -464,10 +524,10 @@ const DiscoveryPage = () => {
         const defaultLimit = museums[0]?.default_limit ?? 10;
 
         setSelectedMuseums(museums.length > 0 ? museums.map((m) => m.id) : ['met', 'cma', 'aic', 'vam', 'bm']);
-        setKeywords([...defaultKeywords]);
+        setKeywords(sortKeywordsAlphabetically(defaultKeywords));
         setActivePresetId(null);
         setSearchMode('worker_depictions');
-        setStrictWorkerFilter(false);
+        setMinWorkerScore(DEFAULT_WORKER_SCORE);
         setConfidenceFilter('all');
         setKeywordInput('');
         setKeywordStatus('');
@@ -528,7 +588,7 @@ const DiscoveryPage = () => {
                     date_end: Number(dateEnd),
                     limit_per_museum: Number(limitPerMuseum) || 10,
                     search_mode: searchMode,
-                    min_worker_score: strictWorkerFilter ? 65 : 35,
+                    min_worker_score: clampWorkerScore(minWorkerScore),
                     save_keywords: activePresetId === null,
                 },
                 {
@@ -544,7 +604,7 @@ const DiscoveryPage = () => {
             const filteredCount = data.total_filtered_non_worker ?? 0;
             const filteredSuffix = filteredCount > 0 ? `, ${filteredCount} non-worker item(s) filtered` : '';
             setSearchAnnouncement(
-                `Discovery complete: ${data.total_new ?? 0} new artifact(s) found, ${data.total_duplicates_skipped ?? 0} duplicate(s) skipped${filteredSuffix}.`
+                `Discovery complete: ${data.total_new ?? 0} new artifact(s) found, ${data.total_duplicates_skipped ?? 0} previously rejected${filteredSuffix}.`
             );
         } catch (err) {
             if (err?.name === 'AbortError' || err?.code === 'ERR_CANCELED' || controller.signal.aborted) {
@@ -691,9 +751,9 @@ const DiscoveryPage = () => {
             <div className="max-w-6xl mx-auto space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Discover Artifacts from Predefined Museums</h1>
+                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Discover Artifacts from Museums</h1>
                         <p className="text-sm text-gray-600 mt-1">
-                            Search curated open-access collections using editable keywords and date ranges. Existing database pieces and previously rejected items are skipped automatically, and new discoveries stage in the Review Queue.
+                            Search curated open-access collections using editable keywords and date ranges. Existing database pieces and previously rejected items are excluded automatically, and new discoveries stage in the Review Queue.
                         </p>
                     </div>
                     <Link
@@ -715,7 +775,7 @@ const DiscoveryPage = () => {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="font-semibold">
                                 Imported {importResult.imported_count} new artifact(s) to Review Queue
-                                {importResult.duplicates_skipped > 0 && ` · ${importResult.duplicates_skipped} duplicate(s) skipped`}
+                                {importResult.duplicates_skipped > 0 && ` · ${importResult.duplicates_skipped} previously rejected`}
                                 {importResult.failed_count > 0 && ` · ${importResult.failed_count} failed`}
                             </p>
                             <Link
@@ -826,27 +886,49 @@ const DiscoveryPage = () => {
                                 </div>
                             </div>
                             {searchMode === 'worker_depictions' && (
-                                <div className="flex items-center gap-2 pt-1">
+                                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <label htmlFor={strictFilterId} className="text-xs font-semibold text-gray-800">
+                                            Depiction Strictness
+                                        </label>
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums bg-blue-50 text-blue-800 border border-blue-200">
+                                            <span>Min Score: {minWorkerScore}</span>
+                                            <span aria-hidden="true">·</span>
+                                            <span>{describeStrictnessTier(minWorkerScore)}</span>
+                                        </span>
+                                    </div>
                                     <input
                                         id={strictFilterId}
-                                        name="strict_worker_filter"
-                                        type="checkbox"
-                                        checked={strictWorkerFilter}
-                                        onChange={(e) => setStrictWorkerFilter(e.target.checked)}
-                                        className="h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                                        name="min_worker_score"
+                                        type="range"
+                                        min={0}
+                                        max={100}
+                                        step={5}
+                                        value={minWorkerScore}
+                                        aria-valuetext={`${minWorkerScore} out of 100, ${describeStrictnessTier(minWorkerScore)}`}
+                                        onChange={(e) => setMinWorkerScore(clampWorkerScore(e.target.value))}
+                                        style={{
+                                            '--attr-min': 0,
+                                            '--attr-max': 100,
+                                            '--control-value': minWorkerScore,
+                                        }}
+                                        className="discovery-range-slider"
                                     />
-                                    <label htmlFor={strictFilterId} className="text-xs font-medium text-gray-700 cursor-pointer">
-                                        Strict: High-confidence worker depictions only (65+)
-                                    </label>
+                                    <div className="flex items-center justify-between text-[11px] text-gray-500 tabular-nums" aria-hidden="true">
+                                        <span>0 Permissive</span>
+                                        <span>35 Balanced</span>
+                                        <span>65 Strict</span>
+                                        <span>100 Max</span>
+                                    </div>
                                 </div>
                             )}
                         </fieldset>
 
-                        {/* Predefined Museums */}
+                        {/* Museums */}
                         <fieldset className="space-y-3" aria-describedby={validationErrors.museums ? 'museums-error' : undefined}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <legend className="text-sm font-semibold text-gray-800">
-                                    Predefined Museums
+                                    Museums
                                 </legend>
                                 <div className="flex gap-2">
                                     <button
@@ -870,7 +952,7 @@ const DiscoveryPage = () => {
                             </div>
 
                             {loadingMuseums ? (
-                                <p className="text-sm text-gray-500">Loading predefined museums...</p>
+                                <p className="text-sm text-gray-500">Loading museums...</p>
                             ) : (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     {museums.map((museum) => {
@@ -1245,14 +1327,15 @@ const DiscoveryPage = () => {
                                 </p>
                             </div>
                             <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200">
-                                <p className="text-[11px] uppercase tracking-wider text-amber-700">Duplicates Skipped</p>
+                                <p className="text-[11px] uppercase tracking-wider text-amber-700">Previously Rejected</p>
                                 <p className="text-base font-semibold text-amber-900 tabular-nums">
                                     {searchProgress.totalSkipped}
-                                    {searchProgress.totalRejectedSkipped > 0 && (
-                                        <span className="ml-1 text-xs font-normal text-amber-700">
-                                            ({searchProgress.totalRejectedSkipped} rejected)
-                                        </span>
-                                    )}
+                                    {searchProgress.totalRejectedSkipped > 0 &&
+                                        searchProgress.totalSkipped > searchProgress.totalRejectedSkipped && (
+                                            <span className="ml-1 text-xs font-normal text-amber-700">
+                                                ({searchProgress.totalSkipped - searchProgress.totalRejectedSkipped} existing)
+                                            </span>
+                                        )}
                                     {searchProgress.totalFilteredNonWorker > 0 && (
                                         <span className="ml-1 text-xs font-normal text-amber-800">
                                             · {searchProgress.totalFilteredNonWorker} non-worker filtered
@@ -1292,7 +1375,7 @@ const DiscoveryPage = () => {
                                             </span>
                                         </div>
                                         <p className="text-gray-600 truncate">
-                                            {m.currentStage} · {m.new_count} new · {m.duplicates_skipped} skipped
+                                            {m.currentStage} · {m.new_count} new · {formatMuseumExcludedSegment(m.duplicates_skipped, m.rejected_skipped)}
                                             {m.filtered_non_worker > 0 ? ` · ${m.filtered_non_worker} filtered` : ''} ({m.fetched_count} checked)
                                         </p>
                                     </div>
@@ -1323,7 +1406,7 @@ const DiscoveryPage = () => {
                         className="p-3.5 rounded-lg bg-slate-100 border border-slate-300 text-sm text-slate-900 flex flex-wrap items-center justify-between gap-3"
                     >
                         <span>
-                            Rejected &ldquo;{rejectedBanner.title}&rdquo;. It will be skipped in future searches.
+                            Rejected &ldquo;{rejectedBanner.title}&rdquo;. It will be marked as previously rejected in future searches.
                         </span>
                         {rejectedBanner.id !== null && rejectedBanner.id !== undefined && (
                             <button
@@ -1347,10 +1430,7 @@ const DiscoveryPage = () => {
                                         Discovered Candidates ({candidates.length} new)
                                     </h2>
                                     <p className="text-xs text-gray-500">
-                                        {searchResult.total_duplicates_skipped} existing/duplicate item(s) automatically skipped
-                                        {searchResult.total_rejected_skipped > 0
-                                            ? ` (${searchResult.total_rejected_skipped} previously rejected)`
-                                            : ''}
+                                        {formatExcludedSummary(searchResult.total_duplicates_skipped, searchResult.total_rejected_skipped)}
                                         {(searchResult.total_filtered_non_worker ?? 0) > 0
                                             ? ` · ${searchResult.total_filtered_non_worker} non-worker item(s) filtered.`
                                             : '.'}
@@ -1445,7 +1525,7 @@ const DiscoveryPage = () => {
                                         <strong>{rep.museum_name}:</strong>{' '}
                                         {rep.error
                                             ? rep.error
-                                            : `${rep.new_count} new · ${rep.duplicates_skipped} skipped${rep.rejected_skipped > 0 ? ` (${rep.rejected_skipped} rejected)` : ''}${(rep.filtered_non_worker ?? 0) > 0 ? ` · ${rep.filtered_non_worker} filtered` : ''} (${rep.fetched_count} checked)`}
+                                            : `${rep.new_count} new · ${formatMuseumExcludedSegment(rep.duplicates_skipped, rep.rejected_skipped)}${(rep.filtered_non_worker ?? 0) > 0 ? ` · ${rep.filtered_non_worker} filtered` : ''} (${rep.fetched_count} checked)`}
                                     </div>
                                 ))}
                             </div>
@@ -1575,7 +1655,7 @@ const DiscoveryPage = () => {
                                                 )}
                                                 {cand.material && (
                                                     <div className="truncate">
-                                                        <dt className="inline font-medium text-gray-700">Medium: </dt>
+                                                        <dt className="inline font-medium text-gray-700">Material: </dt>
                                                         <dd className="inline">{cand.material}</dd>
                                                     </div>
                                                 )}

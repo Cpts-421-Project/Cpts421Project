@@ -2,6 +2,27 @@ import { Link } from 'react-router-dom';
 
 const CONTACT_EMAIL = 'hallie.meredith@wsu.edu';
 
+const CREATORS = [
+    {
+        name: 'Asaf Kedar',
+        badge: 'Creator',
+        role: 'Software Engineering & Full-Stack Architecture',
+        affiliation: 'Washington State University',
+    },
+    {
+        name: 'Keagen Chapman',
+        badge: 'Creator',
+        role: 'Software Engineering & Data Pipeline',
+        affiliation: 'Washington State University',
+    },
+    {
+        name: 'Dr. Hallie Meredith',
+        badge: 'Project Sponsor',
+        role: 'Principal Investigator — Seeing Ancient Work',
+        affiliation: 'Washington State University',
+    },
+];
+
 const LandingPage = () => {
     return (
         <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50">
@@ -30,6 +51,12 @@ const LandingPage = () => {
                             View Map
                         </Link>
                     </div>
+                    <p className="mt-6 text-xs sm:text-sm text-gray-500">
+                        Created by <span className="font-medium text-gray-800">Asaf Kedar</span> &amp;{' '}
+                        <span className="font-medium text-gray-800">Keagen Chapman</span>
+                        <span aria-hidden="true" className="mx-2 text-gray-300">·</span>
+                        Sponsored by <span className="font-medium text-gray-800">Dr. Hallie Meredith</span> (WSU)
+                    </p>
                 </div>
             </div>
 
@@ -71,6 +98,39 @@ const LandingPage = () => {
                             </div>
                         ))}
                     </dl>
+                </div>
+            </div>
+
+            {/* Creators Section */}
+            <div className="py-12 bg-gray-50 border-t border-gray-200">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="lg:text-center">
+                        <h2 className="text-xs text-blue-600 font-semibold tracking-wider uppercase">Creators</h2>
+                        <p className="mt-2 text-2xl leading-8 font-bold tracking-tight text-gray-900 sm:text-3xl">
+                            Project Team &amp; Sponsorship
+                        </p>
+                        <p className="mt-3 max-w-2xl text-base sm:text-lg text-gray-600 lg:mx-auto">
+                            Built at Washington State University for the Seeing Ancient Work digital research initiative.
+                        </p>
+                    </div>
+
+                    <ul role="list" className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        {CREATORS.map((member) => (
+                            <li
+                                key={member.name}
+                                className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm flex flex-col justify-between"
+                            >
+                                <div>
+                                    <span className="inline-block px-2.5 py-0.5 text-xs font-medium bg-blue-50 text-blue-700 rounded-full border border-blue-100">
+                                        {member.badge}
+                                    </span>
+                                    <h3 className="mt-3 text-base font-semibold text-gray-900">{member.name}</h3>
+                                    <p className="mt-1 text-sm text-gray-600 leading-relaxed">{member.role}</p>
+                                </div>
+                                <p className="mt-4 text-xs font-medium text-gray-500">{member.affiliation}</p>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             </div>
 

@@ -139,6 +139,7 @@ class TestWorkerDepictionScorerNormal:
         assert len(set(ids)) == 5
         for preset in WORKER_SEARCH_PRESETS:
             assert preset["keywords"]
+            assert preset["keywords"] == sorted(preset["keywords"], key=lambda kw: (kw.lower(), kw))
             assert preset["recommended_date_start"] <= preset["recommended_date_end"]
             assert "craftsman" not in preset["name"].lower()
             assert "craftsman" not in preset["description"].lower()

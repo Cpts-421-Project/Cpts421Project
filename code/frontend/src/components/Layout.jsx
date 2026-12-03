@@ -11,7 +11,7 @@ const navLinkClass = ({ isActive }) =>
     }`;
 
 const Layout = () => {
-    const { user, isAdmin, logout } = useAuth();
+    const { user, isAdmin, isSuperAdmin, logout } = useAuth();
 
     return (
         <div className="flex h-screen flex-col">
@@ -27,6 +27,9 @@ const Layout = () => {
                                 <NavLink to="/objects/new" end className={navLinkClass}>+ Add Artifact</NavLink>
                                 <NavLink to="/admin/discover" className={navLinkClass}>Discover Artifacts</NavLink>
                                 <NavLink to="/admin/review" className={navLinkClass}>Review Queue</NavLink>
+                                {isSuperAdmin && (
+                                    <NavLink to="/admin/users" className={navLinkClass}>Manage Admins</NavLink>
+                                )}
                             </div>
                         )}
                     </nav>
@@ -51,6 +54,17 @@ const Layout = () => {
                     {user ? (
                         <div className="flex items-center gap-3">
                             <span className="text-sm font-medium text-gray-700">Hi, {user.username}</span>
+                            {isAdmin && (
+                                <span
+                                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                                        isSuperAdmin
+                                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                    }`}
+                                >
+                                    {isSuperAdmin ? 'Super Admin' : 'Admin'}
+                                </span>
+                            )}
                             <button
                                 type="button"
                                 onClick={logout}

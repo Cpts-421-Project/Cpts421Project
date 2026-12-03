@@ -56,70 +56,73 @@ def _emit_progress(progress_callback: Optional[ProgressCallback], event: Dict[st
     """Safely deliver a progress update when a streaming callback is registered."""
     if progress_callback is not None:
         progress_callback(event)
-DEFAULT_KEYWORDS: List[str] = [
-    "craftsman",
-    "glass",
-    "potter",
-    "workshop",
-    "weaver",
-    "blacksmith",
-    "scribe",
-    "sculptor",
-    "ancient worker",
-    "baker",
-    "brewer",
-    "farmer",
-    "butcher",
-    "carpenter",
-    "apprentice",
-    "glass maker",
-    "vitrearii",
-    "jeweler",
-    "carpenters",
-    "craft",
-    "ergateri",
-    "slave",
-    "furnace",
-    "kiln",
-    "oven",
-    "cutter",
-    "tailor",
-    "carver",
-    "smith",
-    "mold",
-    "glassblower",
-    "builder",
-    "construction",
-    "scene",
-    "work",
-    "saw",
-    "tool",
-    "bow",
-    "drill",
-    "midwife",
-    "physician",
-    "serf",
-    "pesant",
-    "hephaestus",
-    "sow",
-    "driver",
-    "carvan",
-    "smelt",
-    "work scene",
-    "Daedalus",
-    "Icarus",
-    "Vulcan",
-    "cobbler",
-    "maker",
-    "painter",
-    "shop",
-    "merchant",
-    "producer",
-    "product",
-    "press",
-    "grain",
-    "Pygmalion",
-]
+DEFAULT_KEYWORDS: List[str] = sorted(
+    [
+        "craftsman",
+        "glass",
+        "potter",
+        "workshop",
+        "weaver",
+        "blacksmith",
+        "scribe",
+        "sculptor",
+        "ancient worker",
+        "baker",
+        "brewer",
+        "farmer",
+        "butcher",
+        "carpenter",
+        "apprentice",
+        "glass maker",
+        "vitrearii",
+        "jeweler",
+        "carpenters",
+        "craft",
+        "ergateri",
+        "slave",
+        "furnace",
+        "kiln",
+        "oven",
+        "cutter",
+        "tailor",
+        "carver",
+        "smith",
+        "mold",
+        "glassblower",
+        "builder",
+        "construction",
+        "scene",
+        "work",
+        "saw",
+        "tool",
+        "bow",
+        "drill",
+        "midwife",
+        "physician",
+        "serf",
+        "pesant",
+        "hephaestus",
+        "sow",
+        "driver",
+        "carvan",
+        "smelt",
+        "work scene",
+        "Daedalus",
+        "Icarus",
+        "Vulcan",
+        "cobbler",
+        "maker",
+        "painter",
+        "shop",
+        "merchant",
+        "producer",
+        "product",
+        "press",
+        "grain",
+        "Pygmalion",
+    ],
+    key=lambda kw: (kw.lower(), kw),
+)
 DEFAULT_DATE_START = 0
 DEFAULT_DATE_END = 899
 DEFAULT_LIMIT_PER_MUSEUM = 10
@@ -965,7 +968,7 @@ class MetMuseumAdapter:
         desc_parts = [
             p for p in (
                 classification,
-                f"Medium: {medium}" if medium else None,
+                f"Material: {medium}" if medium else None,
                 f"Culture: {culture}" if culture else None,
                 f"Period: {period}" if period else None,
                 credit,
@@ -3029,7 +3032,7 @@ class MuseumDiscoveryService:
         self.db = db
 
     def get_saved_keywords(self) -> List[str]:
-        """Return persisted discovery keywords ordered by creation, bootstrapping defaults if empty."""
+        """Return persisted discovery keywords ordered alphabetically, bootstrapping defaults if empty."""
         rows = self.db.query(DiscoveryKeyword).order_by(DiscoveryKeyword.id.asc()).all()
         if not rows:
             for default_kw in DEFAULT_KEYWORDS:
@@ -3039,7 +3042,7 @@ class MuseumDiscoveryService:
             except IntegrityError:
                 self.db.rollback()
             rows = self.db.query(DiscoveryKeyword).order_by(DiscoveryKeyword.id.asc()).all()
-        return [row.keyword for row in rows]
+        return sorted((row.keyword for row in rows), key=lambda kw: (kw.lower(), kw))
 
     def add_keyword(self, raw_keyword: str) -> Dict[str, Any]:
         """Persist a new discovery keyword case-insensitively with bounded capacity."""
@@ -3134,11 +3137,11 @@ class MuseumDiscoveryService:
 
     @staticmethod
     def list_presets() -> List[Dict[str, Any]]:
-        """Return curated ancient-worker depiction keyword presets."""
+        """Return curated ancient-worker depiction keyword presets with alphabetical keywords."""
         return [
             {
                 **preset,
-                "keywords": list(preset["keywords"]),
+                "keywords": sorted(preset["keywords"], key=lambda kw: (kw.lower(), kw)),
             }
             for preset in WORKER_SEARCH_PRESETS
         ]
@@ -3231,7 +3234,7 @@ class MuseumDiscoveryService:
                     "error": None,
                     "message": (
                         f"{adapter.museum_name}: finished — {len(found)} new, "
-                        f"{dupes} skipped ({fetched} checked)"
+                        f"{dupes} previously rejected ({fetched} checked)"
                     ),
                 })
             except Exception as exc:
@@ -3300,7 +3303,7 @@ class MuseumDiscoveryService:
                 "result": serialized_result,
                 "message": (
                     f"Discovery complete: {serialized_result['total_new']} new artifact(s) found, "
-                    f"{serialized_result['total_duplicates_skipped']} duplicate(s) skipped."
+                    f"{serialized_result['total_duplicates_skipped']} previously rejected."
                 ),
             })
         return result

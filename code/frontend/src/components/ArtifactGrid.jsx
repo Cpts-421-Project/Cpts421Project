@@ -44,7 +44,7 @@ const ArtifactCard = ({ artifact }) => {
                     )}
                     {artifact.material && (
                         <p className="text-xs text-gray-500 truncate mb-2" title={artifact.material}>
-                            <span className="font-medium text-gray-600">Medium:</span> {artifact.material}
+                            <span className="font-medium text-gray-600">Material:</span> {artifact.material}
                         </p>
                     )}
                     {artifact.tags && artifact.tags.length > 0 && (

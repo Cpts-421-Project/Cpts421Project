@@ -2,7 +2,7 @@
  * Frontend tests for ArtifactGrid component.
  * Covers Normal, Edge, and Extraordinary cases per testing rules.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ArtifactGrid from '../components/ArtifactGrid';
@@ -102,6 +102,8 @@ describe('ArtifactGrid', () => {
 
       expect(screen.getByText('Rome')).toBeInTheDocument();
       expect(screen.getByText('Museo Biblioteca Apostolica Vaticana, Vatican City')).toBeInTheDocument();
+      expect(screen.getByText('Material:')).toBeInTheDocument();
+      expect(screen.queryByText('Medium:')).not.toBeInTheDocument();
       expect(screen.getByText('Gold-glass')).toBeInTheDocument();
     });
   });

@@ -893,6 +893,32 @@ class TestTwoExcelSchemaAlignment:
 
         from sqlalchemy import text
 
+        # Verify downgrading d4e5f6a7b8c1 and c3d4e5f6a7b0 and re-upgrading backfills founders & rejected objects
+        user_cols_up = {c["name"] for c in inspector_up.get_columns("users")}
+        assert {"role", "token_version", "created_at"}.issubset(user_cols_up)
+        assert "password_reset_tokens" in inspector_up.get_table_names()
+
+        command.downgrade(alembic_cfg, "c3d4e5f6a7b0")
+        inspector_pre_user_mig = sa_inspect(mig_engine)
+        assert "password_reset_tokens" not in inspector_pre_user_mig.get_table_names()
+        assert "role" not in {c["name"] for c in inspector_pre_user_mig.get_columns("users")}
+        with mig_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (email, username, password_hash, is_admin) "
+                    "VALUES ('Hallie.Meredith@lincoln.oxon.org', 'halliemeredith', 'hash1', 1), "
+                    "('editor@example.org', 'editor_one', 'hash2', 1)"
+                )
+            )
+        command.upgrade(alembic_cfg, "head")
+        with mig_engine.connect() as conn:
+            user_roles = {
+                row[0]: row[1]
+                for row in conn.execute(text("SELECT username, role FROM users")).fetchall()
+            }
+        assert user_roles["halliemeredith"] == "super_admin"
+        assert user_roles["editor_one"] == "admin"
+
         # Verify downgrading c3d4e5f6a7b0 removes rejected_artifacts and upgrading backfills rejected objects
         command.downgrade(alembic_cfg, "b2c3d4e5f6a9")
         inspector_mid = sa_inspect(mig_engine)
@@ -917,6 +943,7 @@ class TestTwoExcelSchemaAlignment:
         assert "present_location" not in obj_cols_down
         assert "discovery_keywords" not in inspector_down.get_table_names()
         assert "rejected_artifacts" not in inspector_down.get_table_names()
+        assert "password_reset_tokens" not in inspector_down.get_table_names()
 
         command.upgrade(alembic_cfg, "head")
         inspector_reup = sa_inspect(mig_engine)
@@ -924,6 +951,7 @@ class TestTwoExcelSchemaAlignment:
         assert "present_location" in obj_cols_reup
         assert "discovery_keywords" in inspector_reup.get_table_names()
         assert "rejected_artifacts" in inspector_reup.get_table_names()
+        assert "password_reset_tokens" in inspector_reup.get_table_names()
 
         with mig_engine.connect() as conn:
             seeded_kws = {

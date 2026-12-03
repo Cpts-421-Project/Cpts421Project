@@ -334,6 +334,7 @@ describe('EditObjectPage & LoginPage Labels, 0 CE & Alerts', () => {
     // Assert programmatic label binding & 0 CE preservation
     const typeInput = await screen.findByLabelText('Object Type *');
     expect(typeInput).toHaveValue('Roman Lamp');
+    expect(screen.getByLabelText('Material')).toHaveValue('Terracotta');
     expect(screen.getByLabelText('Start Year *')).toHaveValue(0);
     expect(screen.getByLabelText('End Year *')).toHaveValue(99);
     expect(screen.getByLabelText('Inscription Present?')).toHaveValue('true');
@@ -383,7 +384,7 @@ describe('EditObjectPage & LoginPage Labels, 0 CE & Alerts', () => {
 
     fireEvent.change(screen.getByLabelText('Username or Email'), { target: { value: 'admin' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid credentials');
   });
@@ -483,5 +484,57 @@ describe('Contact Email Button (Layout & LandingPage)', () => {
     expect(trap).not.toBeNull();
     expect(trap).toHaveAttribute('aria-hidden', 'true');
     expect(trap).toHaveAttribute('tabindex', '-1');
+  });
+});
+
+describe('LandingPage Creators Section', () => {
+  it('LandingPage_onRender_displaysCreatorsAndProjectSponsorInSemanticList', () => {
+    // Arrange & Act
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert
+    expect(screen.getByRole('heading', { name: 'Creators', level: 2 })).toBeInTheDocument();
+    const creatorsList = screen.getByRole('list');
+    expect(creatorsList).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Asaf Kedar', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Keagen Chapman', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dr. Hallie Meredith', level: 3 })).toBeInTheDocument();
+    expect(screen.getAllByText('Creator')).toHaveLength(2);
+    expect(screen.getByText('Project Sponsor')).toBeInTheDocument();
+  });
+
+  it('LandingPage_headingHierarchy_preservesSingleH1AndSequentialH2H3Levels', () => {
+    // Arrange & Act
+    const { container } = render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert: Single <h1> and no skipped heading levels (no <h4>/<h5>/<h6> without <h3>)
+    const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+    const levels = headings.map((h) => Number(h.tagName.slice(1)));
+    expect(levels.filter((lvl) => lvl === 1)).toHaveLength(1);
+    for (let i = 1; i < levels.length; i += 1) {
+      expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('LandingPage_scrollContainer_remainsBlockMainWithoutFlexColClipping', () => {
+    // Arrange & Act
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    // Assert: INV-UI-03 block scroll container check
+    const main = screen.getByRole('main');
+    expect(main).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
+    expect(main).not.toHaveClass('flex-col');
   });
 });

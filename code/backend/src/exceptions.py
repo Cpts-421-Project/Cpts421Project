@@ -27,3 +27,9 @@ class UnauthorizedError(BaseAppException):
     """Raised when an action is denied due to permissions or missing authentication."""
     def __init__(self, message: str = "Not authenticated"):
         super().__init__(message=message, status_code=401)
+
+
+class ConflictError(BaseAppException):
+    """Raised when attempting to create a duplicate unique resource."""
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=409)
