@@ -533,4 +533,95 @@ def test_seedSqlFiles_neverUseWildcardPendingAutoAccept():
         )
 
 
+def test_syncLocalImagesToBucket_normalMissingImages_uploadsOnlyMissing(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "met_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    (images_dir / "bm_2.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    (images_dir / ".DS_Store").write_bytes(b"ignored")
+
+    from unittest.mock import patch
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value={"met_1.jpg"}), \
+         patch("src.services.s3_service.upload_bytes_to_minio", return_value="/api/images/bm_2.jpg") as mock_upload:
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats["uploaded"] == 1
+        assert stats["already_in_bucket"] == 1
+        assert stats["failed"] == 0
+        mock_upload.assert_called_once()
+        assert mock_upload.call_args.kwargs["file_name"] == "bm_2.jpg"
+
+
+def test_migrateExternalImagesToBucket_edgeProxyUrlsInDb_stillSyncsLocalSeedImages(sqlite_test_engine, tmp_path):
+    # Arrange: DB already has /api/images/... proxy URLs (like filtered_small.sql), but bucket is empty
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    session.add(Image(file_url="/api/images/bm_2.jpg"))
+    session.commit()
+    session.close()
+
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "bm_2.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from seed_db import migrate_external_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value=set()), \
+         patch("src.services.s3_service.upload_bytes_to_minio", return_value="/api/images/bm_2.jpg"):
+        # Act
+        stats = migrate_external_images_to_bucket(engine, images_dir=images_dir)
+
+        # Assert
+        assert stats["total"] == 0
+        assert stats["migrated"] == 0
+        assert stats["seed_uploaded"] == 1
+        assert stats["seed_failed"] == 0
+
+
+def test_syncLocalImagesToBucket_extraordinaryUploadError_countsFailureGracefully(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "bad_img.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value=set()), \
+         patch("src.services.s3_service.upload_bytes_to_minio", side_effect=RuntimeError("S3 unavailable")):
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats["uploaded"] == 0
+        assert stats["failed"] == 1
+
+
+def test_syncLocalImagesToBucket_extraordinaryBucketUnreachable_abortsWithoutUploading(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "met_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from src.exceptions import StorageError
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", side_effect=StorageError("Unreachable")), \
+         patch("src.services.s3_service.upload_bytes_to_minio") as mock_upload:
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats == {"uploaded": 0, "already_in_bucket": 0, "failed": 0}
+        mock_upload.assert_not_called()
+
+
 

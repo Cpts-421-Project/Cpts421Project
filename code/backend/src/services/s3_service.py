@@ -5,7 +5,7 @@ Enforces SSRF prevention, MIME magic-byte verification, and strict payload size 
 """
 import uuid
 from pathlib import PurePosixPath
-from typing import Any, Optional, Tuple
+from typing import Any, Optional, Set, Tuple
 from urllib.parse import unquote, urlparse
 import boto3
 from botocore.config import Config
@@ -99,6 +99,30 @@ def _is_safe_proxy_key(key: str) -> bool:
     if posix_path.is_absolute() or ".." in posix_path.parts:
         return False
     return True
+
+
+def list_bucket_keys(bucket: Optional[str] = None, raise_on_error: bool = False) -> Set[str]:
+    """Return the set of object keys currently stored in the configured S3 bucket."""
+    target_bucket = bucket or config.MINIO_BUCKET or "uploads"
+    keys: Set[str] = set()
+    try:
+        client = get_s3_client()
+        paginator = client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=target_bucket):
+            for item in page.get("Contents", []) or []:
+                key = item.get("Key")
+                if key:
+                    keys.add(key)
+    except ClientError as exc:
+        msg = exc.response.get("Error", {}).get("Message", str(exc))
+        app_logger.warning("Unable to list keys in bucket %s: %s", target_bucket, msg)
+        if raise_on_error:
+            raise StorageError(f"Unable to list keys in bucket {target_bucket}: {msg}") from exc
+    except Exception as exc:
+        app_logger.warning("Unexpected error listing bucket %s: %s", target_bucket, exc)
+        if raise_on_error:
+            raise StorageError(f"Unexpected error listing bucket {target_bucket}: {exc}") from exc
+    return keys
 
 
 def normalize_bucket_url_to_proxy(url: Optional[str]) -> Optional[str]:

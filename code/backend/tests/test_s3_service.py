@@ -461,3 +461,77 @@ class TestObjectServiceBucketEnforcement:
         # Assert
         assert len(updated["images"]) == 1
         assert updated["images"][0].file_url == f"{config.MINIO_PUBLIC_URL}/{config.MINIO_BUCKET}/updated_img.jpg"
+
+
+class TestListBucketKeysAndRailwayConfig:
+    """Tests for list_bucket_keys pagination/error handling and Railway BUCKET/REGION env aliases."""
+
+    def test_listBucketKeys_normalPaginated_returnsAllKeys(self):
+        # Arrange
+        from src.services.s3_service import list_bucket_keys
+
+        mock_paginator = MagicMock()
+        mock_paginator.paginate.return_value = [
+            {"Contents": [{"Key": "met_1.jpg"}, {"Key": "met_2.jpg"}]},
+            {"Contents": [{"Key": "bm_3.jpg"}]},
+        ]
+        mock_client = MagicMock()
+        mock_client.get_paginator.return_value = mock_paginator
+
+        with patch("src.services.s3_service.get_s3_client", return_value=mock_client):
+            # Act
+            keys = list_bucket_keys(bucket="images-bucket")
+
+        # Assert
+        assert keys == {"met_1.jpg", "met_2.jpg", "bm_3.jpg"}
+        mock_paginator.paginate.assert_called_once_with(Bucket="images-bucket")
+
+    def test_listBucketKeys_extraordinaryClientError_returnsEmptySet(self):
+        # Arrange
+        from botocore.exceptions import ClientError
+        from src.services.s3_service import list_bucket_keys
+
+        mock_client = MagicMock()
+        mock_client.get_paginator.side_effect = ClientError(
+            {"Error": {"Code": "NoSuchBucket", "Message": "Bucket not found"}},
+            "ListObjectsV2",
+        )
+
+        with patch("src.services.s3_service.get_s3_client", return_value=mock_client):
+            # Act
+            keys = list_bucket_keys(bucket="missing-bucket")
+
+        # Assert
+        assert keys == set()
+
+    def test_listBucketKeys_raiseOnError_raisesStorageError(self):
+        # Arrange
+        from botocore.exceptions import ClientError
+        from src.exceptions import StorageError
+        from src.services.s3_service import list_bucket_keys
+
+        mock_client = MagicMock()
+        mock_client.get_paginator.side_effect = ClientError(
+            {"Error": {"Code": "NoSuchBucket", "Message": "Bucket not found"}},
+            "ListObjectsV2",
+        )
+
+        with patch("src.services.s3_service.get_s3_client", return_value=mock_client):
+            # Act & Assert
+            with pytest.raises(StorageError, match="missing-bucket"):
+                list_bucket_keys(bucket="missing-bucket", raise_on_error=True)
+
+    def test_config_railwayBucketAndRegionEnvVars_areResolved(self):
+        # Arrange
+        from src.config import resolve_storage_bucket, resolve_storage_region
+
+        railway_env = {
+            "BUCKET": "images-railway-bucket",
+            "REGION": "us-west-2",
+        }
+
+        # Act & Assert
+        assert resolve_storage_bucket(railway_env) == "images-railway-bucket"
+        assert resolve_storage_region(railway_env) == "us-west-2"
+        assert resolve_storage_bucket({}) == "uploads"
+        assert resolve_storage_region({}) == "auto"

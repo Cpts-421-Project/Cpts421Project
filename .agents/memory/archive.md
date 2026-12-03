@@ -1,4 +1,4 @@
-# Historical Execution Ledger (Cycles 4–42 Archive)
+# Historical Execution Ledger (Cycles 4–43 Archive)
 
 > **Connected Hub:** [MEMORY.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/MEMORY.md) | **Domain Nodes:** [architecture_and_infra.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/architecture_and_infra.md), [security_and_defense.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/security_and_defense.md), [data_and_catalog.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/data_and_catalog.md), [ui_and_formatting.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/ui_and_formatting.md), [lessons_and_invariants.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/lessons_and_invariants.md)
 
@@ -6,7 +6,11 @@ This archive preserves the full chronological execution history compacted out of
 
 ---
 
-## Cycles 21–42: Security Hardening, Memory Architecture, Discovery & Catalog Backfill
+## Cycles 21–43: Security Hardening, Memory Architecture, Discovery & Catalog Backfill
+
+- **Cycle 43 (Sponsor Contact Email Button in Header & Landing Page):**
+  - Added tonal secondary `mailto:hallie.meredith@wsu.edu` Contact `<a>` buttons in [Layout.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/Layout.jsx) (global header) and [LandingPage.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/pages/LandingPage.jsx) (inquiry `<footer>` strip with visible email text), keeping module-private `CONTACT_EMAIL` and matching `"Contact hallie.meredith@wsu.edu"` accessible names per WCAG 2.5.3 without `role="button"` or `target="_blank"`.
+  - Documented the pattern in [ui_and_formatting.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/ui_and_formatting.md) & [FORMATTING_BIBLE.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/resources/FORMATTING_BIBLE.md), added Normal/Edge/Extraordinary tests in [FormattingAlignment.test.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/test/FormattingAlignment.test.jsx), and archived Cycle 40 to [archive.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/archive.md).
 
 - **Cycle 42 (Frontend-Wide Visual Consistency & 3-Cue Selection Polish):**
   - Removed orphaned `App.css`, added global `accent-color: #2563eb`, `color-scheme: light`, and `forced-colors` `[aria-current="page"]` / `[aria-pressed="true"]` outlines in [index.css](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/index.css), upgraded [Layout.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/Layout.jsx) to `<NavLink>` 3-cue active pills, and refined [SearchPage.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/pages/SearchPage.jsx), [FilterSidebar.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/FilterSidebar.jsx), and [ArtifactGrid.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/ArtifactGrid.jsx).

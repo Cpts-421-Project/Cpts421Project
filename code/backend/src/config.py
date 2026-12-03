@@ -1,4 +1,5 @@
 import os
+from typing import Mapping, Optional
 from urllib.parse import urlparse
 
 
@@ -18,6 +19,34 @@ def validate_public_app_url(raw_url: str, is_production: bool) -> str:
         expected = "https://" if is_production else "http:// or https://"
         raise RuntimeError(f"CRITICAL: PUBLIC_APP_URL must use {expected} and include a valid host.")
     return cleaned
+
+
+def resolve_storage_bucket(env: Optional[Mapping[str, str]] = None) -> str:
+    """Resolve the S3/MinIO/Railway bucket name from environment variables."""
+    source = env if env is not None else os.environ
+    return (
+        source.get("MINIO_BUCKET")
+        or source.get("MINIO_BUCKET_NAME")
+        or source.get("AWS_S3_BUCKET_NAME")
+        or source.get("AWS_BUCKET")
+        or source.get("BUCKET_NAME")
+        or source.get("BUCKET")
+        or source.get("RAILWAY_BUCKET_NAME")
+        or source.get("AWS_S3_BUCKET")
+        or "uploads"
+    )
+
+
+def resolve_storage_region(env: Optional[Mapping[str, str]] = None) -> str:
+    """Resolve the S3/Tigris/Railway bucket region from environment variables."""
+    source = env if env is not None else os.environ
+    return (
+        source.get("AWS_REGION")
+        or source.get("AWS_DEFAULT_REGION")
+        or source.get("REGION")
+        or "auto"
+    )
+
 
 class Config:
     """Environment configuration manager."""
@@ -81,21 +110,13 @@ class Config:
     if not MINIO_SECRET_KEY:
         raise RuntimeError("CRITICAL: Storage secret key is missing. Set MINIO_SECRET_KEY or AWS_SECRET_ACCESS_KEY.")
 
-    MINIO_BUCKET = (
-        os.environ.get("MINIO_BUCKET")
-        or os.environ.get("AWS_S3_BUCKET_NAME")
-        or os.environ.get("AWS_BUCKET")
-        or os.environ.get("BUCKET_NAME")
-        or os.environ.get("RAILWAY_BUCKET_NAME")
-        or os.environ.get("AWS_S3_BUCKET")
-        or "uploads"
-    )
+    MINIO_BUCKET = resolve_storage_bucket()
     MINIO_PUBLIC_URL = (
         os.environ.get("MINIO_PUBLIC_URL")
         or os.environ.get("S3_PUBLIC_URL")
         or "/api/images"
     )
-    AWS_REGION = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "auto"))
+    AWS_REGION = resolve_storage_region()
     
     # App General
     DEBUG = _strtobool(os.environ.get("DEBUG", "False"))

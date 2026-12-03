@@ -15,7 +15,7 @@ import os
 import sys
 from pathlib import Path
 import secrets
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Set
 
 import bcrypt
 from sqlalchemy import create_engine, text, func
@@ -300,15 +300,90 @@ def update_legacy_image_urls(engine: Engine) -> int:
     return updated_count
 
 
+ALLOWED_SEED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+
+
+def sync_local_images_to_bucket(
+    images_dir: Optional[Path] = None,
+    skip_keys: Optional[Set[str]] = None,
+) -> Dict[str, int]:
+    """
+    Ensure every bundled seed image in `images_dir` exists in the configured S3 bucket.
+    Lists existing bucket keys once and uploads only missing image files.
+    """
+    backend_src = str(Path(__file__).resolve().parent / "src")
+    if backend_src not in sys.path:
+        sys.path.insert(0, backend_src)
+
+    from src.config import config
+    from src.exceptions import StorageError
+    from src.services.s3_service import list_bucket_keys, upload_bytes_to_minio
+
+    stats = {"uploaded": 0, "already_in_bucket": 0, "failed": 0}
+    if not config.MINIO_ACCESS_KEY or not config.MINIO_ENDPOINT:
+        logger.warning("Storage bucket credentials not configured. Skipping seed image sync.")
+        return stats
+
+    resolved_images_dir = images_dir or find_default_images_dir()
+    if not resolved_images_dir or not resolved_images_dir.is_dir():
+        logger.info("No local seed images directory found; skipping seed image sync.")
+        return stats
+
+    skip_keys_set = set(skip_keys or ())
+    image_files = [
+        path
+        for path in sorted(resolved_images_dir.iterdir())
+        if path.is_file()
+        and not path.name.startswith(".")
+        and path.suffix.lower() in ALLOWED_SEED_IMAGE_EXTENSIONS
+    ]
+    candidate_files = [path for path in image_files if path.name not in skip_keys_set]
+    if not candidate_files:
+        logger.info("No un-synced local seed images to upload.")
+        return stats
+
+    try:
+        existing_keys = list_bucket_keys(raise_on_error=True) | skip_keys_set
+    except StorageError as exc:
+        logger.warning("Storage bucket unreachable during seed image sync; skipping: %s", exc)
+        return stats
+
+    consecutive_failures = 0
+    for local_path in candidate_files:
+        if local_path.name in existing_keys:
+            stats["already_in_bucket"] += 1
+            continue
+        try:
+            content = local_path.read_bytes()
+            upload_bytes_to_minio(content=content, file_name=local_path.name)
+            existing_keys.add(local_path.name)
+            stats["uploaded"] += 1
+            consecutive_failures = 0
+        except Exception as exc:
+            stats["failed"] += 1
+            consecutive_failures += 1
+            logger.warning("Failed syncing local seed image %s to bucket: %s", local_path.name, exc)
+            if consecutive_failures >= 3:
+                logger.warning("Aborting seed image sync after %d consecutive upload failures.", consecutive_failures)
+                break
+
+    logger.info(
+        "Seed image bucket sync complete: %d uploaded, %d already in bucket, %d failed.",
+        stats["uploaded"],
+        stats["already_in_bucket"],
+        stats["failed"],
+    )
+    return stats
+
+
 def migrate_external_images_to_bucket(
     engine: Engine,
     images_dir: Optional[Path] = None
 ) -> Dict[str, Any]:
     """
-    Scans the database for any Image records with external URLs.
-    Migrates them into our storage bucket using pre-downloaded images if available,
-    or streaming downloads from the external URL with SSRF/DoS protection.
-    Updates the database with the new bucket URLs.
+    Scans the database for any Image records with external URLs, migrates them
+    into our storage bucket, and ensures all bundled seed images are uploaded to
+    the bucket so it is never left empty.
     """
     backend_src = str(Path(__file__).resolve().parent / "src")
     if backend_src not in sys.path:
@@ -323,75 +398,92 @@ def migrate_external_images_to_bucket(
         logger.warning(
             "Storage bucket credentials not configured. Skipping external image migration."
         )
-        return {"total": 0, "migrated": 0, "failed": 0, "skipped": 0}
+        return {
+            "total": 0,
+            "migrated": 0,
+            "failed": 0,
+            "skipped": 0,
+            "seed_uploaded": 0,
+            "seed_already_in_bucket": 0,
+            "seed_failed": 0,
+        }
 
     resolved_images_dir = images_dir or find_default_images_dir()
     Session = sessionmaker(bind=engine)
     session = Session()
 
-    stats = {"total": 0, "migrated": 0, "failed": 0, "skipped": 0}
+    stats: Dict[str, Any] = {
+        "total": 0,
+        "migrated": 0,
+        "failed": 0,
+        "skipped": 0,
+        "seed_uploaded": 0,
+        "seed_already_in_bucket": 0,
+        "seed_failed": 0,
+    }
+    uploaded_keys: Set[str] = set()
     try:
         images = session.query(Image).all()
         external_images = [img for img in images if img.file_url and not is_bucket_url(img.file_url)]
         stats["total"] = len(external_images)
 
         if not external_images:
-            logger.info("All %d images are already stored in our bucket.", len(images))
-            return stats
+            logger.info("All %d image records already reference bucket proxy URLs.", len(images))
+        else:
+            logger.info("Found %d external images to migrate into our storage bucket...", len(external_images))
 
-        logger.info("Found %d external images to migrate into our storage bucket...", len(external_images))
+            for img in external_images:
+                obj = session.query(Object).filter(Object.id == img.object_id).first() if img.object_id else None
+                inv_num = obj.inventory_number if obj else str(img.id)
+                safe_inv = "".join(c if c.isalnum() else "_" for c in str(inv_num))
+                target_filename = f"met_{safe_inv}.jpg"
 
-        for img in external_images:
-            obj = session.query(Object).filter(Object.id == img.object_id).first() if img.object_id else None
-            inv_num = obj.inventory_number if obj else str(img.id)
-            safe_inv = "".join(c if c.isalnum() else "_" for c in str(inv_num))
-            target_filename = f"met_{safe_inv}.jpg"
+                bucket_url = None
 
-            bucket_url = None
+                # 1. Try local cached image file first (zero network overhead, instant & offline safe)
+                if resolved_images_dir:
+                    local_path = resolved_images_dir / target_filename
+                    if local_path.is_file():
+                        try:
+                            with open(local_path, "rb") as f:
+                                content = f.read()
+                            bucket_url = upload_bytes_to_minio(
+                                content=content,
+                                content_type="image/jpeg",
+                                file_name=target_filename
+                            )
+                            uploaded_keys.add(target_filename)
+                            logger.info("Uploaded local seed image %s to bucket", target_filename)
+                        except Exception as e:
+                            logger.warning("Failed uploading local file %s to bucket: %s", local_path, e)
 
-            # 1. Try local cached image file first (zero network overhead, instant & offline safe)
-            if resolved_images_dir:
-                local_path = resolved_images_dir / target_filename
-                if local_path.is_file():
+                # 2. If not local or local upload failed, try download from external URL
+                if not bucket_url and img.file_url and img.file_url.startswith("http"):
                     try:
-                        with open(local_path, "rb") as f:
-                            content = f.read()
-                        bucket_url = upload_bytes_to_minio(
-                            content=content,
-                            content_type="image/jpeg",
-                            file_name=target_filename
+                        bucket_url = download_and_store_image(
+                            image_url=img.file_url,
+                            object_identifier=inv_num,
+                            prefix="met",
+                            custom_filename=target_filename
                         )
-                        logger.info("Uploaded local seed image %s to bucket", target_filename)
                     except Exception as e:
-                        logger.warning("Failed uploading local file %s to bucket: %s", local_path, e)
+                        logger.warning("Failed downloading external image %s: %s", img.file_url, e)
 
-            # 2. If not local or local upload failed, try download from external URL
-            if not bucket_url and img.file_url and img.file_url.startswith("http"):
-                try:
-                    bucket_url = download_and_store_image(
-                        image_url=img.file_url,
-                        object_identifier=inv_num,
-                        prefix="met",
-                        custom_filename=target_filename
-                    )
-                except Exception as e:
-                    logger.warning("Failed downloading external image %s: %s", img.file_url, e)
+                # 3. If successfully stored in bucket, update the record
+                if bucket_url:
+                    old_url = img.file_url
+                    img.file_url = bucket_url
+                    stats["migrated"] += 1
+                    logger.info("Migrated photo for object %s: %s -> %s", inv_num, old_url, bucket_url)
+                else:
+                    stats["failed"] += 1
+                    logger.warning("Could not migrate image for object %s (%s)", inv_num, img.file_url)
 
-            # 3. If successfully stored in bucket, update the record
-            if bucket_url:
-                old_url = img.file_url
-                img.file_url = bucket_url
-                stats["migrated"] += 1
-                logger.info("Migrated photo for object %s: %s -> %s", inv_num, old_url, bucket_url)
-            else:
-                stats["failed"] += 1
-                logger.warning("Could not migrate image for object %s (%s)", inv_num, img.file_url)
-
-        session.commit()
-        logger.info(
-            "Image migration complete: %d migrated, %d failed out of %d total external images.",
-            stats["migrated"], stats["failed"], stats["total"]
-        )
+            session.commit()
+            logger.info(
+                "Image migration complete: %d migrated, %d failed out of %d total external images.",
+                stats["migrated"], stats["failed"], stats["total"]
+            )
     except Exception as exc:
         session.rollback()
         logger.error("Error during image migration to bucket: %s", exc)
@@ -399,6 +491,10 @@ def migrate_external_images_to_bucket(
     finally:
         session.close()
 
+    sync_stats = sync_local_images_to_bucket(images_dir=resolved_images_dir, skip_keys=uploaded_keys)
+    stats["seed_uploaded"] = sync_stats["uploaded"]
+    stats["seed_already_in_bucket"] = sync_stats["already_in_bucket"]
+    stats["seed_failed"] = sync_stats["failed"]
     return stats
 
 
