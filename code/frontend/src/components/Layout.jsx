@@ -25,15 +25,10 @@ const Layout = () => {
                         {isAdmin && (
                             <div className="flex flex-wrap items-center gap-1.5 pl-4 ml-2 border-l border-gray-200">
                                 <NavLink to="/objects/new" end className={navLinkClass}>+ Add Artifact</NavLink>
+                                <NavLink to="/objects/bulk-upload" end className={navLinkClass}>+ Bulk Add Artifacts</NavLink>
                                 <NavLink to="/admin/discover" className={navLinkClass}>Discover Artifacts</NavLink>
                                 <NavLink to="/admin/review" className={navLinkClass}>Review Queue</NavLink>
                             </div>
-                            <>
-                                <Link to="/objects/new" className="text-blue-600 hover:text-blue-800 font-medium ml-4">+ Add Artifact</Link>
-                                <Link to="/objects/bulk-upload" className="text-blue-600 hover:text-blue-800 font-medium ml-4">+ Bulk Add Artifacts</Link>
-                                <Link to="/admin/discover" className="text-emerald-600 hover:text-emerald-800 font-medium ml-4">Discover Artifacts</Link>
-                                <Link to="/admin/review" className="text-purple-600 hover:text-purple-800 font-medium ml-4">Review Queue</Link>
-                            </>
                         )}
                     </nav>
                 </div>
