@@ -64,6 +64,15 @@ Every test case must follow this exact structure:
 
 ---
 
+## 🎯 Change-Scoped Test Execution
+
+During development, verification, and CI, **run only the tests affected by the changed files** rather than executing unrelated test suites:
+* **Backend:** Select affected pytest files via `python3 code/backend/scripts/select_changed_tests.py --relative-to-backend` (or run targeted `pytest tests/test_<module>.py` when editing a specific module and its test file). Skip pytest cleanly when no backend tests are affected.
+* **Frontend:** Run `npm run test:changed` inside `code/frontend` (uses `vitest run --changed --passWithNoTests`), or targeted `npx vitest run src/test/<File>.test.jsx` for a specific component/page.
+* **Full-Suite Fallback:** Only run the full backend or frontend suite when shared dependencies (`requirements.txt`, `package.json`, `package-lock.json`), test/build configs (`conftest.py`, `vite.config.js`, `src/test/setup.js`), database migrations (`alembic/`), CI workflows, or core entrypoints (`src/main.py`) change, or when explicitly requested by the user.
+
+---
+
 ## 🕵️ Test Generation Checklist
 Before outputting test code, verify:
 1. Did I include at least one Normal, one Edge, and one Extraordinary case?

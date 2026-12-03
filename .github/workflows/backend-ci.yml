@@ -3,10 +3,22 @@ name: Backend CI
 on:
   push:
     branches: [ "main", "backend" ]
+    paths:
+      - 'code/backend/**'
+      - 'MEMORY.md'
+      - '.agents/memory/**'
+      - '.agents/rules/**'
+      - '.agents/scripts/memory_manager.py'
+      - '.github/workflows/backend-ci.yml'
   pull_request:
     branches: [ "main" ]
     paths:
       - 'code/backend/**'
+      - 'MEMORY.md'
+      - '.agents/memory/**'
+      - '.agents/rules/**'
+      - '.agents/scripts/memory_manager.py'
+      - '.github/workflows/backend-ci.yml'
 
 jobs:
   test:
@@ -17,10 +29,12 @@ jobs:
         working-directory: ./code/backend
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up Python 3.10
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: "3.10"
 
@@ -29,7 +43,8 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
 
-    - name: Run tests with pytest
+    - name: Run affected tests with pytest
+      shell: bash
       env:
         DATABASE_URL: "sqlite:///./test.db"
         JWT_SECRET_KEY: "test_secret_key"
@@ -37,7 +52,23 @@ jobs:
         MINIO_ENDPOINT: "http://test:9000"
         MINIO_ACCESS_KEY: "test_access"
         MINIO_SECRET_KEY: "test_secret"
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PUSH_BEFORE_SHA: ${{ github.event.before }}
       run: |
-        # Set PYTHONPATH to src so tests can import main
         export PYTHONPATH=$PYTHONPATH:$(pwd)/src
-        pytest tests/
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          BASE_SHA="$PR_BASE_SHA"
+        else
+          BASE_SHA="$PUSH_BEFORE_SHA"
+        fi
+
+        mapfile -t SELECTED_TESTS < <(python scripts/select_changed_tests.py --base "$BASE_SHA" --head HEAD --relative-to-backend)
+        if [ ${#SELECTED_TESTS[@]} -eq 0 ]; then
+          echo "No affected backend tests for changes since $BASE_SHA; skipping pytest."
+          exit 0
+        fi
+
+        echo "Running affected backend tests (${#SELECTED_TESTS[@]}):"
+        printf '  %s\n' "${SELECTED_TESTS[@]}"
+        pytest "${SELECTED_TESTS[@]}"

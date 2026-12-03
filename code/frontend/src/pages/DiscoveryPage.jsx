@@ -259,6 +259,35 @@ const ERA_PRESETS = [
     { id: 'ancient_early_medieval', label: 'Ancient–Early Medieval (3000 BCE–899 CE)', start: -3000, end: 899 },
 ];
 
+const LOCATION_PRESETS = [
+    { id: 'all', label: 'All Locations', value: '' },
+    { id: 'italy', label: 'Rome & Italy', value: 'Italy' },
+    { id: 'egypt', label: 'Egypt', value: 'Egypt' },
+    { id: 'greece', label: 'Greece', value: 'Greece' },
+    { id: 'levant', label: 'Syria & Levant', value: 'Syria, Levant' },
+    { id: 'anatolia', label: 'Anatolia & Byzantium', value: 'Anatolia, Byzantine' },
+    { id: 'mesopotamia', label: 'Mesopotamia', value: 'Mesopotamia' },
+    { id: 'britain_gaul', label: 'Britain & Gaul', value: 'Britain, Gaul' },
+];
+
+const matchesCandidateLocation = (candidate, rawFilter) => {
+    const terms = String(rawFilter || '')
+        .split(/[,;]/)
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean);
+    if (terms.length === 0) return true;
+    const haystack = [
+        candidate?.findspot,
+        candidate?.production_location,
+        candidate?.present_location,
+    ]
+        .filter((v) => typeof v === 'string' && v.trim())
+        .join(' ')
+        .toLowerCase();
+    if (!haystack) return false;
+    return terms.some((term) => haystack.includes(term));
+};
+
 const hasNumericValue = (val) => val !== null && val !== undefined && val !== '';
 const getCandidateKey = (cand) => `${cand.museum_id}:${cand.source_record_id}`;
 
@@ -303,7 +332,7 @@ const DiscoveryPage = () => {
 
     const [museums, setMuseums] = useState([]);
     const [loadingMuseums, setLoadingMuseums] = useState(true);
-    const [selectedMuseums, setSelectedMuseums] = useState(['met', 'cma', 'aic', 'vam', 'bm']);
+    const [selectedMuseums, setSelectedMuseums] = useState([]);
     const [keywords, setKeywords] = useState(DEFAULT_KEYWORDS);
     const [presets, setPresets] = useState(DEFAULT_WORKER_PRESETS);
     const [activePresetId, setActivePresetId] = useState(null);
@@ -316,6 +345,8 @@ const DiscoveryPage = () => {
     const [dateStart, setDateStart] = useState(0);
     const [dateEnd, setDateEnd] = useState(899);
     const [limitPerMuseum, setLimitPerMuseum] = useState(10);
+    const [locationFilter, setLocationFilter] = useState('');
+    const [resultLocationFilter, setResultLocationFilter] = useState('');
 
     const [validationErrors, setValidationErrors] = useState({});
     const [apiError, setApiError] = useState('');
@@ -523,7 +554,7 @@ const DiscoveryPage = () => {
         const defaultEnd = museums[0]?.default_date_end ?? 899;
         const defaultLimit = museums[0]?.default_limit ?? 10;
 
-        setSelectedMuseums(museums.length > 0 ? museums.map((m) => m.id) : ['met', 'cma', 'aic', 'vam', 'bm']);
+        setSelectedMuseums(museums.map((m) => m.id));
         setKeywords(sortKeywordsAlphabetically(defaultKeywords));
         setActivePresetId(null);
         setSearchMode('worker_depictions');
@@ -534,6 +565,8 @@ const DiscoveryPage = () => {
         setDateStart(defaultStart);
         setDateEnd(defaultEnd);
         setLimitPerMuseum(defaultLimit);
+        setLocationFilter('');
+        setResultLocationFilter('');
         setValidationErrors({});
         setApiError('');
     };
@@ -574,6 +607,7 @@ const DiscoveryPage = () => {
         setSearchResult(null);
         setSelectedKeys([]);
         setConfidenceFilter('all');
+        setResultLocationFilter('');
         setRejectedBanner(null);
         setRejectingKeys({});
         setSearching(true);
@@ -587,6 +621,7 @@ const DiscoveryPage = () => {
                     date_start: Number(dateStart),
                     date_end: Number(dateEnd),
                     limit_per_museum: Number(limitPerMuseum) || 10,
+                    location: locationFilter.trim() || null,
                     search_mode: searchMode,
                     min_worker_score: clampWorkerScore(minWorkerScore),
                     save_keywords: activePresetId === null,
@@ -743,7 +778,10 @@ const DiscoveryPage = () => {
         (c) => (c.worker_relevance_score ?? 0) > 0 || (c.worker_confidence && c.worker_confidence !== 'none')
     );
     const highConfidenceCandidates = candidates.filter((c) => c.worker_confidence === 'high');
-    const displayedCandidates = confidenceFilter === 'high' ? highConfidenceCandidates : candidates;
+    const confidenceFilteredCandidates = confidenceFilter === 'high' ? highConfidenceCandidates : candidates;
+    const displayedCandidates = confidenceFilteredCandidates.filter((c) =>
+        matchesCandidateLocation(c, resultLocationFilter)
+    );
     const selectedCount = candidates.filter((c) => selectedKeys.includes(getCandidateKey(c))).length;
 
     return (
@@ -954,7 +992,7 @@ const DiscoveryPage = () => {
                             {loadingMuseums ? (
                                 <p className="text-sm text-gray-500">Loading museums...</p>
                             ) : (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                     {museums.map((museum) => {
                                         const checkboxId = `museum-${museum.id}`;
                                         const checked = selectedMuseums.includes(museum.id);
@@ -1237,6 +1275,73 @@ const DiscoveryPage = () => {
                             )}
                         </fieldset>
 
+                        {/* Location / Region Filter */}
+                        <fieldset className="space-y-3" aria-describedby="location-help">
+                            <legend className="text-sm font-semibold text-gray-800">
+                                Location / Region Filter (Optional)
+                            </legend>
+
+                            <div className="flex flex-wrap gap-1.5">
+                                {LOCATION_PRESETS.map((preset) => {
+                                    const normalizedCurrent = locationFilter.trim().toLowerCase();
+                                    const isActiveLoc = preset.value === ''
+                                        ? normalizedCurrent === ''
+                                        : normalizedCurrent === preset.value.toLowerCase();
+                                    return (
+                                        <button
+                                            key={preset.id}
+                                            type="button"
+                                            aria-pressed={isActiveLoc}
+                                            onClick={() => setLocationFilter(preset.value)}
+                                            className={`px-3 py-1.5 rounded-lg text-xs border transition inline-flex items-center gap-1.5 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                                                isActiveLoc
+                                                    ? 'bg-blue-50 border-blue-500 text-blue-800 font-semibold shadow-2xs'
+                                                    : 'bg-white border-gray-300 text-gray-700 font-medium hover:bg-gray-50 hover:border-gray-400'
+                                            }`}
+                                        >
+                                            <span aria-hidden="true">{isActiveLoc ? '✓' : '○'}</span>
+                                            <span>{preset.label}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                                <div className="flex-1">
+                                    <label htmlFor="discovery-location" className="block text-xs font-medium text-gray-700 mb-1">
+                                        Location / Region
+                                    </label>
+                                    <input
+                                        id="discovery-location"
+                                        name="location"
+                                        type="text"
+                                        maxLength={120}
+                                        autoCorrect="off"
+                                        spellCheck={false}
+                                        value={locationFilter}
+                                        aria-describedby="location-help"
+                                        onChange={(e) => setLocationFilter(e.target.value)}
+                                        placeholder="e.g. Rome, Egypt, Pompeii, Syria"
+                                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
+                                    />
+                                </div>
+                                {locationFilter.trim().length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setLocationFilter('')}
+                                        aria-label="Clear location filter"
+                                        className="px-3 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
+
+                            <p id="location-help" className="text-xs text-gray-500">
+                                Filter museum searches by findspot, ancient culture, or production location. Separate multiple regions with commas (e.g. Egypt, Syria).
+                            </p>
+                        </fieldset>
+
                         <div className="flex justify-end pt-3 border-t border-gray-200">
                             <button
                                 type="submit"
@@ -1273,6 +1378,7 @@ const DiscoveryPage = () => {
                                     </h2>
                                     <p className="text-xs text-gray-600">
                                         Scanning {searchProgress.totalMuseums} museum(s) across {searchProgress.totalKeywords} keyword(s)
+                                        {locationFilter.trim() && ` · Location: ${locationFilter.trim()}`}
                                     </p>
                                 </div>
                             </div>
@@ -1483,9 +1589,31 @@ const DiscoveryPage = () => {
                                                 </button>
                                             </div>
                                         )}
+                                        <div className="relative flex items-center">
+                                            <input
+                                                id="results-location-filter"
+                                                type="text"
+                                                maxLength={120}
+                                                value={resultLocationFilter}
+                                                onChange={(e) => setResultLocationFilter(e.target.value)}
+                                                aria-label="Filter discovered results by location"
+                                                placeholder="Filter results by location..."
+                                                className="px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg text-gray-900 shadow-2xs placeholder:text-gray-400 w-48 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
+                                            />
+                                            {resultLocationFilter.trim().length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setResultLocationFilter('')}
+                                                    aria-label="Clear results location filter"
+                                                    className="ml-1 px-2 py-1 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                                                >
+                                                    Clear
+                                                </button>
+                                            )}
+                                        </div>
                                         <button
                                             type="button"
-                                            onClick={() => setSelectedKeys(candidates.map(getCandidateKey))}
+                                            onClick={() => setSelectedKeys(displayedCandidates.map(getCandidateKey))}
                                             className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                         >
                                             Select All
@@ -1534,7 +1662,7 @@ const DiscoveryPage = () => {
                         {candidates.length === 0 ? (
                             <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-sm text-gray-500 space-y-2">
                                 <p>
-                                    No new artifacts found outside existing database records for these filters. Try adjusting keywords or expanding the date range.
+                                    No new artifacts found outside existing database records for these filters. Try adjusting keywords{locationFilter.trim() ? ', clearing the location filter,' : ''} or expanding the date range.
                                 </p>
                                 {(searchResult.total_filtered_non_worker ?? 0) > 0 && (
                                     <p className="text-xs text-amber-800">
@@ -1543,8 +1671,25 @@ const DiscoveryPage = () => {
                                 )}
                             </div>
                         ) : displayedCandidates.length === 0 ? (
-                            <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500">
-                                No high-confidence worker depictions matched the current results. Click &ldquo;All Results&rdquo; to inspect medium-confidence candidates.
+                            <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500 space-y-3">
+                                {resultLocationFilter.trim() ? (
+                                    <>
+                                        <p>
+                                            No discovered candidates matched location &ldquo;{resultLocationFilter.trim()}&rdquo;.
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => setResultLocationFilter('')}
+                                            className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                                        >
+                                            Clear Location Filter
+                                        </button>
+                                    </>
+                                ) : (
+                                    <p>
+                                        No high-confidence worker depictions matched the current results. Click &ldquo;All Results&rdquo; to inspect medium-confidence candidates.
+                                    </p>
+                                )}
                             </div>
                         ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

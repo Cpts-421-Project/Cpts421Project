@@ -28,17 +28,45 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    
+      with:
+        fetch-depth: 0
+
     - name: Use Node.js ${{ matrix.node-version }}
       uses: actions/setup-node@v4
       with:
         node-version: ${{ matrix.node-version }}
-        
+
     - name: Install dependencies
       run: npm ci
-      
+
     - name: Build
       run: npm run build --if-present
-      
-    - name: Test
-      run: npm test --if-present
+
+    - name: Test affected frontend modules
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PUSH_BEFORE_SHA: ${{ github.event.before }}
+      run: |
+        ZERO_SHA="0000000000000000000000000000000000000000"
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          BASE_SHA="$PR_BASE_SHA"
+        else
+          BASE_SHA="$PUSH_BEFORE_SHA"
+        fi
+
+        RUN_FULL_SUITE=false
+        if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "$ZERO_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+          echo "Base commit unavailable ($BASE_SHA); falling back to full frontend test suite."
+          RUN_FULL_SUITE=true
+        elif git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(code/frontend/(package\.json|package-lock\.json|vite\.config\.js|src/test/setup\.js)|\.github/workflows/frontend-ci\.yml)$'; then
+          echo "Shared frontend config or dependencies changed; running full frontend test suite."
+          RUN_FULL_SUITE=true
+        fi
+
+        if [ "$RUN_FULL_SUITE" = true ]; then
+          npm test --if-present
+        else
+          npx vitest run --changed "$BASE_SHA" --passWithNoTests
+        fi

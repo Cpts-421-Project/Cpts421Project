@@ -18,6 +18,9 @@ ALLOWED_IMAGE_DOMAINS = frozenset({
     "www.artic.edu",
     "framemark.vam.ac.uk",
     "upload.wikimedia.org",
+    "edh.ub.uni-heidelberg.de",
+    "edh-www.adw.uni-heidelberg.de",
+    "arachne.dainst.org",
 })
 
 # Allowlisted domains for API data fetches
@@ -29,6 +32,9 @@ ALLOWED_API_DOMAINS = frozenset({
     "api.vam.ac.uk",
     "www.wikidata.org",
     "commons.wikimedia.org",
+    "edh.ub.uni-heidelberg.de",
+    "edh-www.adw.uni-heidelberg.de",
+    "arachne.dainst.org",
 })
 
 ALLOWED_SCHEMES = frozenset({"https"})

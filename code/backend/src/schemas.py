@@ -227,7 +227,20 @@ class ReviewUpdate(BaseModel):
     status: Literal["accepted", "rejected", "pending"]
 
 
-MuseumKey = Literal["met", "cma", "aic", "vam", "bm"]
+MuseumKey = Literal[
+    "met",
+    "cma",
+    "aic",
+    "vam",
+    "bm",
+    "mann",
+    "vatican",
+    "louvre",
+    "ashmolean",
+    "capitoline",
+    "edh",
+    "arachne",
+]
 DiscoverySearchMode = Literal["worker_depictions", "broad"]
 WorkerConfidence = Literal["high", "medium", "low", "none"]
 
@@ -280,14 +293,31 @@ def _normalize_keyword(raw: Any) -> str:
 
 
 class DiscoverySearchRequest(BaseModel):
-    museums: List[MuseumKey] = Field(min_length=1, max_length=5)
+    museums: List[MuseumKey] = Field(min_length=1, max_length=25)
     keywords: List[str] = Field(min_length=1, max_length=200)
     date_start: int = Field(0, ge=-5000, le=2026)
     date_end: int = Field(899, ge=-5000, le=2026)
     limit_per_museum: int = Field(10, ge=1, le=25)
+    location: Optional[str] = Field(None, max_length=120)
     search_mode: DiscoverySearchMode = "broad"
     min_worker_score: int = Field(35, ge=0, le=100)
     save_keywords: bool = True
+
+    @field_validator("location")
+    @classmethod
+    def validate_location(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError("Location filter must be a string.")
+        if _CONTROL_CHAR_RE.search(v):
+            raise ValueError("Location filter contains invalid control characters.")
+        cleaned = re.sub(r"\s+", " ", v).strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 120:
+            raise ValueError("Location filter must be 120 characters or fewer.")
+        return cleaned
 
     @field_validator("museums")
     @classmethod

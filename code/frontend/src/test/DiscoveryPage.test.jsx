@@ -1292,4 +1292,238 @@ describe('DiscoveryPage', () => {
     expect(slider).toHaveValue('35');
     expect(getRenderedKeywords()).toEqual(['amphora', 'apprentice', 'baker', 'Daedalus', 'workshop']);
   });
+
+  it('DiscoveryPage_dynamicMuseumListBeyondFive_rendersSelectsAndResetsAllReturnedMuseums', async () => {
+    // Arrange: 7 museums returned dynamically from backend (no hardcoded 5-museum fallback)
+    const sevenMuseums = [
+      ...MOCK_MUSEUMS,
+      {
+        id: 'aic',
+        name: 'Art Institute of Chicago',
+        present_location: 'The Art Institute of Chicago, Chicago',
+        description: 'AIC Public API',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'vam',
+        name: 'Victoria and Albert Museum',
+        present_location: 'Victoria and Albert Museum, London',
+        description: 'V&A Collection API',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'bm',
+        name: 'The British Museum',
+        present_location: 'The British Museum, London',
+        description: 'British Museum Wikidata',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'mann',
+        name: 'Museo Archeologico Nazionale di Napoli',
+        present_location: 'Naples, Italy',
+        description: 'Pompeii & Herculaneum collections',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'vatican',
+        name: 'Vatican Museums',
+        present_location: 'Vatican City',
+        description: 'Roman & Early Christian craft depictions',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+    ];
+
+    api.get.mockImplementation((url) => {
+      if (url === '/admin/discovery/museums') {
+        return Promise.resolve({ data: sevenMuseums });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    // Assert Normal: All 7 museums render dynamically and are checked by default
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Museo Archeologico Nazionale di Napoli/i)).toBeInTheDocument();
+    });
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).toBeChecked();
+    }
+
+    // Act Edge: Deselect all then click Reset Defaults -> restores all 7 dynamic IDs
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).not.toBeChecked();
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).toBeChecked();
+    }
+  });
+
+  it('normal_selectsLocationPresetSendsLocationInPayloadAndFiltersResultsClientSide', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({ data: MOCK_MUSEUMS });
+    api.post.mockImplementation((url) => {
+      if (url === '/admin/discovery/search') {
+        return Promise.resolve({
+          data: {
+            candidates: [
+              {
+                museum_id: 'met',
+                museum_name: 'The Metropolitan Museum of Art',
+                source_record_id: '3001',
+                object_type: 'Roman Potter Lamp',
+                present_location: 'The Metropolitan Museum of Art, New York',
+                findspot: 'Rome, Italy',
+                date_display: '2nd century CE',
+                date_start: 100,
+                date_end: 199,
+                images: [{ file_url: 'https://images.metmuseum.org/CRDImages/md/original/rome.jpg', image_sequence: 1 }],
+                filled_fields_count: 8,
+              },
+              {
+                museum_id: 'cma',
+                museum_name: 'Cleveland Museum of Art',
+                source_record_id: '3002',
+                object_type: 'Fayum Glass Flask',
+                present_location: 'The Cleveland Museum of Art, Cleveland',
+                findspot: 'Fayum, Egypt',
+                date_display: '3rd century CE',
+                date_start: 200,
+                date_end: 299,
+                images: [{ file_url: 'https://openaccess-cdn.clevelandart.org/egypt.jpg', image_sequence: 1 }],
+                filled_fields_count: 8,
+              },
+            ],
+            total_new: 2,
+            total_duplicates_skipped: 0,
+            museum_reports: [],
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
+    });
+
+    // Act 1: Click Egypt region preset -> populates input & updates aria-pressed
+    const egyptBtn = screen.getByRole('button', { name: /Egypt/i });
+    fireEvent.click(egyptBtn);
+    expect(egyptBtn).toHaveAttribute('aria-pressed', 'true');
+    const locInput = screen.getByLabelText('Location / Region');
+    expect(locInput).toHaveValue('Egypt');
+
+    // Act 2: Override with custom location and submit search
+    fireEvent.change(locInput, { target: { value: '  Rome  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+
+    expect(await screen.findByText('Roman Potter Lamp')).toBeInTheDocument();
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith(
+      '/admin/discovery/search',
+      expect.objectContaining({ location: 'Rome' }),
+      expect.any(Object)
+    );
+
+    // Act 3: Post-search location filter narrows results and Clear restores them
+    const resultsLocInput = screen.getByLabelText('Filter discovered results by location');
+    fireEvent.change(resultsLocInput, { target: { value: 'Egypt' } });
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+    expect(screen.queryByText('Roman Potter Lamp')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear results location filter' }));
+    expect(screen.getByText('Roman Potter Lamp')).toBeInTheDocument();
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+
+    // Act 4: Reset Defaults clears pre-search location filter
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+    expect(locInput).toHaveValue('');
+    expect(screen.getByRole('button', { name: /All Locations/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('edge_and_extraordinary_handlesWhitespaceLocationNullFieldsAndEmptyResultFilterState', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({ data: MOCK_MUSEUMS });
+    api.post.mockResolvedValueOnce({
+      data: {
+        candidates: [
+          {
+            museum_id: 'met',
+            museum_name: 'The Metropolitan Museum of Art',
+            source_record_id: '4001',
+            object_type: 'Unprovenanced Vessel',
+            date_display: '1st century CE',
+            date_start: 1,
+            date_end: 99,
+            images: [],
+            filled_fields_count: 4,
+          },
+        ],
+        total_new: 1,
+        total_duplicates_skipped: 0,
+        museum_reports: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
+    });
+
+    // Edge: Whitespace-only location sends location: null
+    const locInput = screen.getByLabelText('Location / Region');
+    fireEvent.change(locInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+
+    expect(await screen.findByText('Unprovenanced Vessel')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith(
+      '/admin/discovery/search',
+      expect.objectContaining({ location: null }),
+      expect.any(Object)
+    );
+
+    // Extraordinary: Candidate without findspot/production_location/present_location yields empty state without crash
+    fireEvent.change(screen.getByLabelText('Filter discovered results by location'), {
+      target: { value: 'Pompeii' },
+    });
+    expect(screen.getByText(/No discovered candidates matched location/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Location Filter' }));
+    expect(screen.getByText('Unprovenanced Vessel')).toBeInTheDocument();
+  });
 });
