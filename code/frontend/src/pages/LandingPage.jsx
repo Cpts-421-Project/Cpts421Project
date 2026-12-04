@@ -10,18 +10,32 @@ const CREATORS = [
         badge: 'Creator',
         role: 'Software Engineering & Full-Stack Architecture',
         affiliation: 'Washington State University',
+        contributions: [
+            'Full-stack architecture, database & cloud deployment',
+            'Public gallery, search, filtering & interactive map',
+            'Museum discovery, artifact review & admin management',
+            'Security hardening, authentication & image storage',
+        ],
     },
     {
         name: 'Keagen Chapman',
         badge: 'Creator',
         role: 'Software Engineering & Data Pipeline',
         affiliation: 'Washington State University',
+        contributions: [
+            'Bulk artifact upload workflow',
+            'Excel spreadsheet import & upload template',
+        ],
     },
     {
         name: 'Dr. Hallie Meredith',
         badge: 'Project Sponsor',
         role: 'Principal Investigator — Seeing Ancient Work',
         affiliation: 'Washington State University',
+        contributions: [
+            'Project sponsorship & research vision',
+            'Artifact curation standards & metadata guidance',
+        ],
     },
 ];
 
@@ -156,7 +170,9 @@ const LandingPage = () => {
             <section className="py-12 bg-gray-50 border-t border-gray-200">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                     <div className="lg:text-center">
-                        <h2 className="text-xs text-blue-600 font-semibold tracking-wider uppercase">Creators</h2>
+                        <h2 id="creators-heading" className="text-xs text-blue-600 font-semibold tracking-wider uppercase">
+                            Creators
+                        </h2>
                         <p className="mt-2 text-2xl leading-8 font-bold tracking-tight text-gray-900 sm:text-3xl">
                             Project Team &amp; Sponsorship
                         </p>
@@ -165,7 +181,11 @@ const LandingPage = () => {
                         </p>
                     </div>
 
-                    <ul role="list" className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-6">
+                    <ul
+                        role="list"
+                        aria-labelledby="creators-heading"
+                        className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-6 items-start"
+                    >
                         {CREATORS.map((member) => (
                             <li
                                 key={member.name}
@@ -179,6 +199,32 @@ const LandingPage = () => {
                                     <p className="mt-1 text-sm text-gray-600 leading-relaxed">{member.role}</p>
                                 </div>
                                 <p className="mt-4 text-xs font-medium text-gray-500">{member.affiliation}</p>
+                                <details className="contributor-details mt-4 pt-3 border-t border-gray-100">
+                                    <summary className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer select-none rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+                                        <svg
+                                            aria-hidden="true"
+                                            viewBox="0 0 20 20"
+                                            fill="currentColor"
+                                            className="contributor-chevron w-4 h-4 shrink-0"
+                                        >
+                                            <path
+                                                fillRule="evenodd"
+                                                d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
+                                                clipRule="evenodd"
+                                            />
+                                        </svg>
+                                        <span>
+                                            Contributions<span className="sr-only"> for {member.name}</span>
+                                        </span>
+                                    </summary>
+                                    <div className="pt-2.5">
+                                        <ul className="list-disc pl-4 space-y-1.5 text-sm text-gray-600 leading-relaxed">
+                                            {member.contributions.map((item) => (
+                                                <li key={item}>{item}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </details>
                             </li>
                         ))}
                     </ul>

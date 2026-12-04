@@ -362,3 +362,39 @@ input[type="range"].discovery-range-slider:focus-visible {
     --arc-end: 158deg;
   }
 }
+
+/* Contributor Disclosure Arrow & Progressive-Enhancement Animation */
+.contributor-details > summary {
+  list-style: none;
+}
+
+.contributor-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.contributor-details[open] .contributor-chevron {
+  rotate: 180deg;
+}
+
+.contributor-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.contributor-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .contributor-chevron {
+    transition: rotate 0.2s ease;
+  }
+
+  .contributor-details::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.25s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
