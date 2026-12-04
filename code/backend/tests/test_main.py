@@ -893,6 +893,32 @@ class TestTwoExcelSchemaAlignment:
 
         from sqlalchemy import text
 
+        # Verify downgrading d4e5f6a7b8c1 and c3d4e5f6a7b0 and re-upgrading backfills founders & rejected objects
+        user_cols_up = {c["name"] for c in inspector_up.get_columns("users")}
+        assert {"role", "token_version", "created_at"}.issubset(user_cols_up)
+        assert "password_reset_tokens" in inspector_up.get_table_names()
+
+        command.downgrade(alembic_cfg, "c3d4e5f6a7b0")
+        inspector_pre_user_mig = sa_inspect(mig_engine)
+        assert "password_reset_tokens" not in inspector_pre_user_mig.get_table_names()
+        assert "role" not in {c["name"] for c in inspector_pre_user_mig.get_columns("users")}
+        with mig_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (email, username, password_hash, is_admin) "
+                    "VALUES ('Hallie.Meredith@lincoln.oxon.org', 'halliemeredith', 'hash1', 1), "
+                    "('editor@example.org', 'editor_one', 'hash2', 1)"
+                )
+            )
+        command.upgrade(alembic_cfg, "head")
+        with mig_engine.connect() as conn:
+            user_roles = {
+                row[0]: row[1]
+                for row in conn.execute(text("SELECT username, role FROM users")).fetchall()
+            }
+        assert user_roles["halliemeredith"] == "super_admin"
+        assert user_roles["editor_one"] == "admin"
+
         # Verify downgrading c3d4e5f6a7b0 removes rejected_artifacts and upgrading backfills rejected objects
         command.downgrade(alembic_cfg, "b2c3d4e5f6a9")
         inspector_mid = sa_inspect(mig_engine)
@@ -917,6 +943,7 @@ class TestTwoExcelSchemaAlignment:
         assert "present_location" not in obj_cols_down
         assert "discovery_keywords" not in inspector_down.get_table_names()
         assert "rejected_artifacts" not in inspector_down.get_table_names()
+        assert "password_reset_tokens" not in inspector_down.get_table_names()
 
         command.upgrade(alembic_cfg, "head")
         inspector_reup = sa_inspect(mig_engine)
@@ -924,6 +951,7 @@ class TestTwoExcelSchemaAlignment:
         assert "present_location" in obj_cols_reup
         assert "discovery_keywords" in inspector_reup.get_table_names()
         assert "rejected_artifacts" in inspector_reup.get_table_names()
+        assert "password_reset_tokens" in inspector_reup.get_table_names()
 
         with mig_engine.connect() as conn:
             seeded_kws = {
@@ -1138,6 +1166,99 @@ class TestDeleteObject:
         client.post("/auth/login", json={"username": "asafKedar", "password": "TestAdminPass!2026"})
         with patch("src.repositories.object_repository.ObjectRepository.delete_object", side_effect=SQLAlchemyError("DB error")):
             res = client.delete("/objects/1")
+
+        # Assert
+        assert res.status_code == 500
+        assert "database error" in res.json()["detail"].lower()
+
+
+class TestCatalogSummary:
+    """Tests for GET /objects/summary running totals."""
+
+    def test_getCatalogSummary_withAcceptedObjects_returnsDistinctCountsExcludingPendingAndUnknown(self, client):
+        # Arrange: seed extra accepted + pending objects with duplicate case/whitespace and 'Unknown'
+        db = TestingSessionLocal()
+        try:
+            db.add_all([
+                Object(
+                    object_type="Glass Vessel",
+                    material="  clay ",
+                    findspot=" Rome ",
+                    present_location="Metropolitan Museum of Art, New York",
+                    date_display="c. 100 CE",
+                    date_start=100,
+                    date_end=100,
+                    inventory_number="SUM-001",
+                    review_status="accepted",
+                ),
+                Object(
+                    object_type="Bronze Chisel",
+                    material="Unknown",
+                    findspot="Pompeii",
+                    present_location="  metropolitan museum of art, new york  ",
+                    date_display="c. 79 CE",
+                    date_start=79,
+                    date_end=79,
+                    inventory_number="SUM-002",
+                    review_status="accepted",
+                ),
+                Object(
+                    object_type="Pending Relief",
+                    material="Obsidian",
+                    findspot="Athens",
+                    present_location="British Museum, London",
+                    date_display="c. 400 BCE",
+                    date_start=-400,
+                    date_end=-400,
+                    inventory_number="SUM-003",
+                    review_status="pending",
+                ),
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        # Act
+        res = client.get("/objects/summary")
+
+        # Assert: 2 baseline accepted (Vase: Clay/Rome, Coin: Gold/Alexandria) + 2 new accepted = 4
+        # Pending 'Obsidian'/'Athens'/'British Museum, London' is excluded; 'Unknown' material excluded
+        assert res.status_code == 200
+        assert res.json() == {
+            "artifacts": 4,
+            "museums": 1,
+            "locations": 3,
+            "materials": 2,
+        }
+
+    def test_getCatalogSummary_withEmptyDatabase_returnsAllZeros(self, client):
+        # Arrange: clear all objects
+        db = TestingSessionLocal()
+        try:
+            db.query(Object).delete()
+            db.commit()
+        finally:
+            db.close()
+
+        # Act
+        res = client.get("/objects/summary")
+
+        # Assert
+        assert res.status_code == 200
+        assert res.json() == {
+            "artifacts": 0,
+            "museums": 0,
+            "locations": 0,
+            "materials": 0,
+        }
+
+    def test_getCatalogSummary_onDatabaseError_returns500(self, client):
+        # Arrange
+        from sqlalchemy.exc import SQLAlchemyError
+
+        with patch("src.repositories.object_repository.ObjectRepository.get_catalog_summary", side_effect=SQLAlchemyError("DB error")):
+            # Act
+            res = client.get("/objects/summary")
 
         # Assert
         assert res.status_code == 500

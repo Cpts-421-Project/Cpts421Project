@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import List, Literal, Optional
 from datetime import timedelta
 
-from fastapi import FastAPI, HTTPException, Query, Depends, Request, Response, UploadFile, File, status
+from fastapi import FastAPI, HTTPException, Query, Depends, Request, Response, UploadFile, File, status, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
@@ -21,8 +21,14 @@ from .schemas import (
     ObjectDetailResponse,
     ObjectMapResponse,
     UserLogin,
+    AdminUserCreate,
+    AdminUserResponse,
+    PasswordResetRequestSchema,
+    PasswordResetConfirmSchema,
+    MessageResponse,
     ObjectCreate,
     ObjectUpdate,
+    CatalogSummaryResponse,
     ReviewUpdate,
     PredefinedMuseumResponse,
     DiscoveryPresetResponse,
@@ -34,13 +40,22 @@ from .schemas import (
     DiscoveryRejectResponse,
     DiscoveryKeywordCreate,
     DiscoveryKeywordResponse,
+    BulkImportResponse,
 )
 from .services.object_service import ObjectService
 from .services.museum_discovery_service import MuseumDiscoveryService
+from .services.user_service import UserService
 from .services.s3_service import upload_file_to_minio, get_s3_client, validate_magic_bytes
-from .auth import verify_password, create_access_token, get_current_user, get_current_admin_user, ACCESS_TOKEN_EXPIRE_MINUTES
+from .auth import (
+    verify_password,
+    create_access_token,
+    get_current_user,
+    get_current_admin_user,
+    get_current_super_admin_user,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+)
 from .models import User
-from .exceptions import BaseAppException
+from .exceptions import BaseAppException, ValidationError
 from .logger import app_logger
 from .bot_defense import (
     extract_client_ip,
@@ -48,8 +63,10 @@ from .bot_defense import (
     is_empty_user_agent,
     bot_jail,
     login_rate_limiter,
+    password_reset_rate_limiter,
     EXPLOIT_PROBE_PATHS,
 )
+from .services.bulk_import_service import import_objects_from_excel
 
 from contextlib import asynccontextmanager
 
@@ -108,7 +125,7 @@ async def logging_middleware(request: Request, call_next):
 
 # Rate limiter middleware
 RATE_LIMIT_WINDOW = 60  # seconds
-RATE_LIMIT_MAX = 120    # max requests per window per IP
+RATE_LIMIT_MAX = 3000    # max requests per window per IP
 MAX_RATE_LIMIT_STORE = 10000  # Cap maximum tracked IPs to prevent memory exhaustion DoS
 _rate_limit_store: dict = {}
 _last_rate_limit_cleanup = 0.0
@@ -331,7 +348,8 @@ async def login(login_data: UserLogin, request: Request, response: Response, db:
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": user.username}, expires_delta=access_token_expires
+        data={"sub": user.username, "tv": user.token_version or 0},
+        expires_delta=access_token_expires,
     )
     
     is_production = config.IS_PRODUCTION
@@ -344,8 +362,15 @@ async def login(login_data: UserLogin, request: Request, response: Response, db:
         samesite="lax",
         secure=is_production,
     )
-    app_logger.info("User logged in successfully", extra={"username": user.username})
-    return {"message": "Logged in successfully", "username": user.username, "is_admin": user.is_admin}
+    app_logger.info("User logged in successfully", extra={"username": user.username, "role": user.role})
+    return {
+        "message": "Logged in successfully",
+        "username": user.username,
+        "email": user.email,
+        "is_admin": user.is_admin,
+        "role": user.role,
+        "is_super_admin": user.is_super_admin,
+    }
 
 
 @app.post("/auth/logout")
@@ -363,7 +388,135 @@ async def logout(response: Response):
 
 @app.get("/auth/me")
 async def get_me(current_user: User = Depends(get_current_user)):
-    return {"username": current_user.username, "is_admin": current_user.is_admin}
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "email": current_user.email,
+        "is_admin": current_user.is_admin,
+        "role": current_user.role,
+        "is_super_admin": current_user.is_super_admin,
+    }
+
+
+@app.post("/auth/password-reset/request", response_model=MessageResponse)
+async def request_password_reset(
+    reset_data: PasswordResetRequestSchema,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    client_ip = extract_client_ip(request)
+    trace_id = getattr(request.state, "trace_id", "unknown")
+
+    if (reset_data.honeypot and reset_data.honeypot.strip()) or (reset_data.website and reset_data.website.strip()):
+        bot_jail.ban_ip(client_ip, duration=3600.0, reason="password_reset_honeypot_field_populated")
+        app_logger.warning(
+            "Bot detected via password reset honeypot field. IP banned.",
+            extra={"ip": client_ip, "trace_id": trace_id},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid request submission.",
+        )
+
+    ip_allowed, should_dispatch, rate_err = password_reset_rate_limiter.check_request_allowed(
+        client_ip, reset_data.identifier
+    )
+    if not ip_allowed:
+        app_logger.warning(
+            "Password reset request throttled",
+            extra={"ip": client_ip, "trace_id": trace_id},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=rate_err or "Too many password reset requests. Please try again later.",
+        )
+
+    service = UserService(db)
+    message = await run_in_threadpool(
+        service.request_password_reset,
+        reset_data.identifier,
+        client_ip,
+        should_dispatch,
+    )
+    return {"message": message}
+
+
+@app.post("/auth/password-reset/confirm", response_model=MessageResponse)
+async def confirm_password_reset(
+    confirm_data: PasswordResetConfirmSchema,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    client_ip = extract_client_ip(request)
+    trace_id = getattr(request.state, "trace_id", "unknown")
+
+    if (confirm_data.honeypot and confirm_data.honeypot.strip()) or (confirm_data.website and confirm_data.website.strip()):
+        bot_jail.ban_ip(client_ip, duration=3600.0, reason="password_reset_confirm_honeypot_field_populated")
+        app_logger.warning(
+            "Bot detected via password reset confirm honeypot field. IP banned.",
+            extra={"ip": client_ip, "trace_id": trace_id},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid request submission.",
+        )
+
+    allowed, rate_err = password_reset_rate_limiter.check_confirm_allowed(client_ip)
+    if not allowed:
+        app_logger.warning(
+            "Password reset confirmation throttled",
+            extra={"ip": client_ip, "trace_id": trace_id},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=rate_err or "Too many password reset confirmation attempts. Please try again later.",
+        )
+
+    service = UserService(db)
+    try:
+        await run_in_threadpool(
+            service.confirm_password_reset,
+            confirm_data.token,
+            confirm_data.new_password,
+            client_ip,
+        )
+    except ValidationError:
+        password_reset_rate_limiter.record_confirm_failure(client_ip)
+        raise
+
+    password_reset_rate_limiter.record_confirm_success(client_ip)
+    return {"message": "Password has been reset successfully. Please sign in with your new password."}
+
+
+# Super Admin Staff Management
+@app.get("/admin/users", response_model=List[AdminUserResponse])
+async def list_admin_users(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_super_admin_user),
+):
+    service = UserService(db)
+    return await run_in_threadpool(service.list_staff_users)
+
+
+@app.post("/admin/users", response_model=AdminUserResponse, status_code=status.HTTP_201_CREATED)
+async def create_admin_user(
+    user_data: AdminUserCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_super_admin_user),
+):
+    service = UserService(db)
+    return await run_in_threadpool(service.create_admin_user, user_data, current_user)
+
+
+@app.delete("/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_admin_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_super_admin_user),
+):
+    service = UserService(db)
+    await run_in_threadpool(service.delete_admin_user, user_id, current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # Admin Object Management 
@@ -663,6 +816,44 @@ async def search_objects(
         skip=skip,
         limit=limit,
     )
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 64 * 1024
+
+
+@app.post("/objects/bulk-import", response_model=BulkImportResponse)
+async def bulk_import_objects(
+    file: UploadFile = File(...),
+    dry_run: bool = Form(True),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin_user),
+):
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".xlsx"):
+        raise BaseAppException("Please upload an .xlsx file.", 400)
+
+    chunks = []
+    total_size = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_UPLOAD_BYTES:
+            raise BaseAppException("File too large (5 MB max).", 400)
+        chunks.append(chunk)
+
+    if total_size == 0:
+        raise BaseAppException("Uploaded file is empty.", 400)
+
+    data = b"".join(chunks)
+    return await run_in_threadpool(import_objects_from_excel, db, data, dry_run)
+
+
+@app.get("/objects/summary", response_model=CatalogSummaryResponse)
+async def get_catalog_summary(db: Session = Depends(get_db)):
+    service = ObjectService(db)
+    return await run_in_threadpool(service.get_catalog_summary)
 
 
 @app.get("/objects/map", response_model=List[ObjectMapResponse])

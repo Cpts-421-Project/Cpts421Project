@@ -104,10 +104,42 @@ def test_seedAdminUsers_freshDb_createsAdmins(sqlite_test_engine):
     summary = get_database_summary(engine)
 
     # Assert
-    assert summary["total_users"] == 2
-    usernames = [u["username"] for u in summary["users"]]
-    assert "halliemeredith" in usernames
-    assert "asafKedar" in usernames
+    assert summary["total_users"] == 3
+    by_username = {u["username"]: u for u in summary["users"]}
+    assert by_username["halliemeredith"]["role"] == "super_admin"
+    assert by_username["asafKedar"]["role"] == "super_admin"
+    assert by_username["keagen"]["role"] == "admin"
+
+
+def test_seedAdminUsers_existingLegacyAdmin_upgradesRoleToSuperAdminPreservingHash(sqlite_test_engine):
+    # Arrange: insert founder with legacy 'admin' role and known password_hash
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    session.add(
+        User(
+            email="Hallie.Meredith@lincoln.oxon.org",
+            username="halliemeredith",
+            password_hash="legacy-hash-preserved",
+            is_admin=True,
+            role="admin",
+        )
+    )
+    session.commit()
+    session.close()
+
+    # Act
+    seed_admin_users(engine)
+
+    # Assert: upgraded to super_admin without overwriting existing password_hash
+    session = Session()
+    hallie = session.query(User).filter(User.username == "halliemeredith").one()
+    asaf = session.query(User).filter(User.username == "asafKedar").one()
+    assert hallie.role == "super_admin"
+    assert hallie.is_admin is True
+    assert hallie.password_hash == "legacy-hash-preserved"
+    assert asaf.role == "super_admin"
+    session.close()
 
 
 # =====================================================================
@@ -124,7 +156,7 @@ def test_seedAdminUsers_calledTwice_isIdempotent(sqlite_test_engine):
     summary = get_database_summary(engine)
 
     # Assert: no duplicate admins created
-    assert summary["total_users"] == 2
+    assert summary["total_users"] == 3
 
 
 def test_runSeeder_verifyOnly_doesNotMutateDatabase(sqlite_test_engine, sample_sql_file):
@@ -499,6 +531,146 @@ def test_seedSqlFiles_neverUseWildcardPendingAutoAccept():
         assert "review_status = excluded.review_status" not in lowered, (
             f"Unconditional review_status overwrite found in {sql_file}"
         )
+
+
+def test_syncLocalImagesToBucket_normalMissingImages_uploadsOnlyMissing(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "met_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    (images_dir / "bm_2.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    (images_dir / ".DS_Store").write_bytes(b"ignored")
+
+    from unittest.mock import patch
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value={"met_1.jpg"}), \
+         patch("src.services.s3_service.upload_bytes_to_minio", return_value="/api/images/bm_2.jpg") as mock_upload:
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats["uploaded"] == 1
+        assert stats["already_in_bucket"] == 1
+        assert stats["failed"] == 0
+        mock_upload.assert_called_once()
+        assert mock_upload.call_args.kwargs["file_name"] == "bm_2.jpg"
+
+
+def test_migrateExternalImagesToBucket_edgeProxyUrlsInDb_stillSyncsLocalSeedImages(sqlite_test_engine, tmp_path):
+    # Arrange: DB already has /api/images/... proxy URLs (like filtered_small.sql), but bucket is empty
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    session.add(Image(file_url="/api/images/bm_2.jpg"))
+    session.commit()
+    session.close()
+
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "bm_2.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from seed_db import migrate_external_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value=set()), \
+         patch("src.services.s3_service.upload_bytes_to_minio", return_value="/api/images/bm_2.jpg"):
+        # Act
+        stats = migrate_external_images_to_bucket(engine, images_dir=images_dir)
+
+        # Assert
+        assert stats["total"] == 0
+        assert stats["migrated"] == 0
+        assert stats["seed_uploaded"] == 1
+        assert stats["seed_failed"] == 0
+
+
+def test_syncLocalImagesToBucket_extraordinaryUploadError_countsFailureGracefully(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "bad_img.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", return_value=set()), \
+         patch("src.services.s3_service.upload_bytes_to_minio", side_effect=RuntimeError("S3 unavailable")):
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats["uploaded"] == 0
+        assert stats["failed"] == 1
+
+
+def test_syncLocalImagesToBucket_extraordinaryBucketUnreachable_abortsWithoutUploading(tmp_path):
+    # Arrange
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "met_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+    from unittest.mock import patch
+    from src.exceptions import StorageError
+    from seed_db import sync_local_images_to_bucket
+
+    with patch("src.services.s3_service.list_bucket_keys", side_effect=StorageError("Unreachable")), \
+         patch("src.services.s3_service.upload_bytes_to_minio") as mock_upload:
+        # Act
+        stats = sync_local_images_to_bucket(images_dir=images_dir)
+
+        # Assert
+        assert stats == {"uploaded": 0, "already_in_bucket": 0, "failed": 0}
+        mock_upload.assert_not_called()
+
+
+def test_migrateExternalImagesToBucket_multipleExternalImagesSameObject_usesUniqueKeys(sqlite_test_engine, tmp_path):
+    # Arrange: 1 Object with 2 external Image URLs (multi-view museum record)
+    engine = sqlite_test_engine
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    obj = Object(
+        object_type="Bowl",
+        inventory_number="1943.395",
+        date_display="3rd century",
+        date_start=200,
+        date_end=299,
+        review_status="accepted",
+    )
+    session.add(obj)
+    session.flush()
+    img1 = Image(object_id=obj.id, file_url="https://openaccess-cdn.clevelandart.org/1943.395/1943.395_web.jpg")
+    img2 = Image(object_id=obj.id, file_url="https://openaccess-cdn.clevelandart.org/1943.395/1943.395_alt0_web.jpg")
+    session.add_all([img1, img2])
+    session.commit()
+    id1, id2 = img1.id, img2.id
+    session.close()
+
+    from unittest.mock import patch
+    from seed_db import migrate_external_images_to_bucket
+
+    def fake_download(image_url, object_identifier=None, prefix="obj", custom_filename=None):
+        return f"/api/images/{custom_filename}.jpg"
+
+    with patch("src.services.s3_service.download_and_store_image", side_effect=fake_download) as mock_dl:
+        # Act
+        stats = migrate_external_images_to_bucket(engine, images_dir=tmp_path)
+
+    # Assert
+    assert stats["total"] == 2
+    assert stats["migrated"] == 2
+    assert stats["failed"] == 0
+    assert [call.kwargs["custom_filename"] for call in mock_dl.call_args_list] == [
+        f"obj_1943_395_{id1}",
+        f"obj_1943_395_{id2}",
+    ]
+    verify_session = Session()
+    urls = [row.file_url for row in verify_session.query(Image).order_by(Image.id.asc()).all()]
+    verify_session.close()
+    assert urls == [
+        f"/api/images/obj_1943_395_{id1}.jpg",
+        f"/api/images/obj_1943_395_{id2}.jpg",
+    ]
 
 
 

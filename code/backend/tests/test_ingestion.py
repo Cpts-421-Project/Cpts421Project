@@ -220,11 +220,11 @@ class TestURLValidator:
 # ===========================================================================
 
 class TestCacheUtils:
-    @patch("datacollection.cache_utils.MINIO_PUBLIC_URL", "http://localhost:9000")
+    @patch("src.services.s3_service.config.MINIO_PUBLIC_URL", "http://localhost:9000")
     def test_locallyCachedUrl_returnsTrue(self):
         assert is_locally_cached("http://localhost:9000/uploads/img.jpg") is True
 
-    @patch("datacollection.cache_utils.MINIO_PUBLIC_URL", "http://localhost:9000")
+    @patch("src.services.s3_service.config.MINIO_PUBLIC_URL", "http://localhost:9000")
     def test_externalUrl_returnsFalse(self):
         assert is_locally_cached("https://images.metmuseum.org/img.jpg") is False
 

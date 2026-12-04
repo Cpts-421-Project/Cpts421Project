@@ -202,6 +202,35 @@ class ObjectRepository:
             for obj in objects
         ]
 
+    def _count_distinct_accepted(self, column) -> int:
+        normalized = func.lower(func.trim(column))
+        return (
+            self.db.query(func.count(func.distinct(normalized)))
+            .filter(
+                Object.review_status == "accepted",
+                column.isnot(None),
+                func.trim(column) != "",
+                normalized != "unknown",
+            )
+            .scalar()
+            or 0
+        )
+
+    def get_catalog_summary(self) -> dict:
+        """Return live running totals for accepted artifacts, museums, locations, and materials."""
+        artifacts = (
+            self.db.query(func.count(Object.id))
+            .filter(Object.review_status == "accepted")
+            .scalar()
+            or 0
+        )
+        return {
+            "artifacts": int(artifacts),
+            "museums": int(self._count_distinct_accepted(Object.present_location)),
+            "locations": int(self._count_distinct_accepted(Object.findspot)),
+            "materials": int(self._count_distinct_accepted(Object.material)),
+        }
+
     def get_all_tags(self) -> List[str]:
         """Fetch all unique tag names sorted alphabetically (case-insensitive)."""
         tags = self.db.query(Tag.tag_name).distinct().all()

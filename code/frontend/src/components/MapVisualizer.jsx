@@ -56,11 +56,24 @@ const MapVisualizer = () => {
 
     const clusters = useMemo(() => clusterMapPoints(mapData, zoom), [mapData, zoom]);
 
-    if (loading) return <div className="h-64 flex items-center justify-center bg-gray-100 rounded">Loading Map...</div>;
-    if (error) return <div className="h-64 flex items-center justify-center bg-red-50 text-red-500 rounded">Error loading map.</div>;
+    if (loading) {
+        return (
+            <div className="h-64 flex flex-col items-center justify-center gap-3 bg-white rounded-lg border border-gray-200 shadow-sm">
+                <progress aria-label="Loading map" className="loading-spinner" />
+                <p className="text-sm font-medium text-gray-600">Loading Map...</p>
+            </div>
+        );
+    }
+    if (error) {
+        return (
+            <div role="alert" className="h-64 flex items-center justify-center rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+                Error loading map.
+            </div>
+        );
+    }
 
     return (
-        <div className="h-full w-full rounded-lg overflow-hidden border border-gray-300 shadow-sm z-0">
+        <div className="h-full w-full rounded-lg overflow-hidden border border-gray-200 shadow-sm z-0">
             <MapContainer center={defaultCenter} zoom={defaultZoom} style={{ height: '100%', width: '100%' }}>
                 <ZoomWatcher onZoomChange={setZoom} />
                 <TileLayer

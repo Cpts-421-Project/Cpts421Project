@@ -82,7 +82,7 @@ const ConfirmDialog = ({
                         autoFocus
                         disabled={isSubmitting}
                         onClick={handleRequestCancel}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg disabled:opacity-50"
+                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
                         {cancelLabel}
                     </button>
@@ -90,7 +90,7 @@ const ConfirmDialog = ({
                         type="button"
                         disabled={isSubmitting}
                         onClick={() => onConfirm?.()}
-                        className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-60"
+                        className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                     >
                         {isSubmitting ? submittingLabel : confirmLabel}
                     </button>

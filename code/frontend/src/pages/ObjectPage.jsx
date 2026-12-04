@@ -90,9 +90,34 @@ const ObjectPage = () => {
         }
     };
 
-    if (loading) return <div className="p-8 text-center text-gray-500">Loading object details...</div>;
-    if (error) return <div className="p-8 text-center text-red-500">Error loading object.</div>;
-    if (!object) return <div className="p-8 text-center text-gray-500">Object not found.</div>;
+    if (loading) {
+        return (
+            <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+                <div className="max-w-5xl mx-auto bg-white rounded-lg border border-gray-200 shadow-sm p-12 flex flex-col items-center justify-center gap-3">
+                    <progress aria-label="Loading object details" className="loading-spinner" />
+                    <p className="text-sm font-medium text-gray-600">Loading object details...</p>
+                </div>
+            </main>
+        );
+    }
+    if (error) {
+        return (
+            <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+                <div role="alert" className="max-w-5xl mx-auto p-6 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 text-center">
+                    Error loading object.
+                </div>
+            </main>
+        );
+    }
+    if (!object) {
+        return (
+            <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
+                <div className="max-w-5xl mx-auto bg-white rounded-lg border border-gray-200 shadow-sm p-12 text-center text-sm text-gray-500">
+                    Object not found.
+                </div>
+            </main>
+        );
+    }
 
     const images = object.images || [];
     const safeIdx = images.length > 0 ? Math.min(activeImageIdx, images.length - 1) : 0;
@@ -104,22 +129,22 @@ const ObjectPage = () => {
         Boolean(object.inscription_2);
 
     return (
-        <main className="flex-1 overflow-y-auto bg-gray-50 p-6">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
             <div className="max-w-5xl mx-auto bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                 <div className="p-6 border-b border-gray-200 flex flex-wrap justify-between items-center gap-4">
                     <div>
-                        <h1 className="text-2xl font-bold text-gray-900">{object.object_type}</h1>
+                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">{object.object_type}</h1>
                         {object.present_location && (
                             <p className="text-sm text-gray-600 mt-1">{object.present_location}</p>
                         )}
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
                         {isAdmin && (
                             <>
                                 <button
                                     type="button"
                                     onClick={() => navigate(`/objects/${id}/edit`)}
-                                    className="px-3 py-1 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700"
+                                    className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                 >
                                     Edit
                                 </button>
@@ -128,7 +153,7 @@ const ObjectPage = () => {
                                     onClick={handleOpenDeleteDialog}
                                     disabled={deleting}
                                     aria-haspopup="dialog"
-                                    className="px-3 py-1 text-sm font-medium text-white bg-red-600 rounded hover:bg-red-700 disabled:opacity-50"
+                                    className="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                                 >
                                     {deleting ? 'Deleting...' : 'Delete'}
                                 </button>
@@ -137,7 +162,7 @@ const ObjectPage = () => {
                         <button
                             type="button"
                             onClick={() => navigate(-1)}
-                            className="text-sm font-medium text-gray-600 hover:text-gray-900"
+                            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         >
                             Back
                         </button>
@@ -183,7 +208,7 @@ const ObjectPage = () => {
                                                 type="button"
                                                 onClick={() => setLightboxOpen(true)}
                                                 aria-label="Inspect and zoom image"
-                                                className="block w-full text-left cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                className="block w-full text-left cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
                                             >
                                                 <img
                                                     src={activeImage.file_url}
@@ -206,7 +231,7 @@ const ObjectPage = () => {
                                                 <button
                                                     type="button"
                                                     onClick={() => setLightboxOpen(true)}
-                                                    className="px-2.5 py-1 font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded"
+                                                    className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                                 >
                                                     Zoom / Inspect
                                                 </button>
@@ -237,25 +262,30 @@ const ObjectPage = () => {
                                                 <button
                                                     key={img.id || idx}
                                                     type="button"
+                                                    aria-pressed={isSelected}
                                                     onClick={() => setActiveImageIdx(idx)}
-                                                    className={`flex-shrink-0 w-24 rounded-md border overflow-hidden text-left transition ${
+                                                    className={`flex-shrink-0 w-24 rounded-lg border overflow-hidden text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                                                         isSelected
-                                                            ? 'border-blue-600 ring-2 ring-blue-200'
-                                                            : 'border-gray-200 hover:border-gray-400'
+                                                            ? 'border-blue-600 ring-2 ring-blue-500/30 bg-blue-50/40 shadow-xs'
+                                                            : 'border-gray-200 hover:border-gray-400 bg-white'
                                                     }`}
                                                 >
                                                     <img
                                                         src={img.file_url || '/placeholder-artifact.svg'}
                                                         alt={`${object.object_type} ${img.db_identifier || idx + 1}`}
                                                         className="w-full h-16 object-cover bg-gray-100"
+                                                        referrerPolicy="no-referrer"
                                                         onError={(e) => {
                                                             e.target.onerror = null;
                                                             e.target.src = '/placeholder-artifact.svg';
                                                         }}
                                                     />
-                                                    <div className="px-1.5 py-1 bg-white text-[11px] leading-tight">
-                                                        <p className="font-semibold text-gray-900 truncate">
-                                                            {img.db_identifier || `${object.id}.${idx + 1}`}
+                                                    <div className={`px-2 py-1 text-[11px] leading-tight border-t ${
+                                                        isSelected ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-100'
+                                                    }`}>
+                                                        <p className={`truncate ${isSelected ? 'font-bold text-blue-900' : 'font-semibold text-gray-900'}`}>
+                                                            {isSelected && <span aria-hidden="true" className="mr-1 text-blue-600">●</span>}
+                                                            <span>{img.db_identifier || `${object.id}.${idx + 1}`}</span>
                                                         </p>
                                                         <p className="text-gray-500 truncate">{img.image_type || 'Image'}</p>
                                                     </div>
@@ -267,8 +297,8 @@ const ObjectPage = () => {
 
                                 {/* Active Image Source Metadata */}
                                 {activeImage && (
-                                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5 text-xs space-y-1.5">
-                                        <h2 className="font-semibold text-gray-700 uppercase tracking-wider">
+                                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1.5">
+                                        <h2 className="font-semibold text-slate-600 uppercase tracking-wider">
                                             Active Image Provenance
                                         </h2>
                                         <p className="text-gray-800">
@@ -377,7 +407,7 @@ const ObjectPage = () => {
                             </h2>
                             <dl className="grid grid-cols-1 gap-y-2 text-sm">
                                 <div className="grid grid-cols-3 gap-2">
-                                    <dt className="text-gray-500">Material(s)</dt>
+                                    <dt className="text-gray-500">Material</dt>
                                     <dd className="col-span-2 font-medium text-gray-900">{object.material || 'N/A'}</dd>
                                 </div>
                                 {object.dimensions_display && (

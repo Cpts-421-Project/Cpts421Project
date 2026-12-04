@@ -92,14 +92,34 @@ CREATE TABLE image_tags (
 CREATE INDEX idx_image_tags_tag_id ON image_tags(tag_id);
 
 -- 1.6 USERS
--- Admins using the system
+-- Admins and Super Admins using the system
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
     username VARCHAR(100) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    is_admin BOOLEAN DEFAULT FALSE
+    is_admin BOOLEAN DEFAULT FALSE,
+    role VARCHAR(32) NOT NULL DEFAULT 'admin',
+    token_version INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE INDEX ix_users_role ON users(role);
+
+-- 1.6b PASSWORD_RESET_TOKENS
+-- Single-use SHA-256 hashed password reset tokens
+CREATE TABLE password_reset_tokens (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) UNIQUE NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    requested_ip VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_password_reset_tokens_user_id ON password_reset_tokens(user_id);
+CREATE INDEX ix_password_reset_tokens_token_hash ON password_reset_tokens(token_hash);
 
 -- 1.7 DISCOVERY_KEYWORDS
 -- Persistent saved search keywords for predefined museum discovery

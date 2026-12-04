@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Date, DateTime, Numeric, ForeignKey, Table, Boolean, func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import backref, relationship
 from .database import Base
 
 # Many-to-Many relationship table for Image <-> Tag
@@ -17,6 +17,38 @@ class User(Base):
     username = Column(String(100), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     is_admin = Column(Boolean, default=False)
+    role = Column(String(32), nullable=False, default="admin", index=True)
+    token_version = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=True)
+
+    def __init__(self, **kwargs):
+        if "role" in kwargs:
+            kwargs["is_admin"] = kwargs["role"] in ("super_admin", "admin")
+        else:
+            if kwargs.get("is_admin"):
+                kwargs["role"] = "admin"
+            else:
+                kwargs["role"] = "viewer"
+                kwargs.setdefault("is_admin", False)
+        kwargs.setdefault("token_version", 0)
+        super().__init__(**kwargs)
+
+    @property
+    def is_super_admin(self) -> bool:
+        return self.role == "super_admin"
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    requested_ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user = relationship("User", backref=backref("reset_tokens", cascade="all, delete-orphan"))
 
 class Source(Base):
     __tablename__ = "sources"

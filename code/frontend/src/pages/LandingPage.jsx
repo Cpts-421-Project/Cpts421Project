@@ -1,85 +1,218 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import api from '../services/api';
+
+const CONTACT_EMAIL = 'hallie.meredith@wsu.edu';
+
+const CREATORS = [
+    {
+        name: 'Asaf Kedar',
+        badge: 'Creator',
+        role: 'Software Engineering & Full-Stack Architecture',
+        affiliation: 'Washington State University',
+    },
+    {
+        name: 'Keagen Chapman',
+        badge: 'Creator',
+        role: 'Software Engineering & Data Pipeline',
+        affiliation: 'Washington State University',
+    },
+    {
+        name: 'Dr. Hallie Meredith',
+        badge: 'Project Sponsor',
+        role: 'Principal Investigator — Seeing Ancient Work',
+        affiliation: 'Washington State University',
+    },
+];
+
+const SUMMARY_METRICS = [
+    { key: 'artifacts', label: 'Artifacts', description: 'Cataloged & published works' },
+    { key: 'museums', label: 'Museums', description: 'Contributing collections' },
+    { key: 'locations', label: 'Locations', description: 'Recorded findspots' },
+    { key: 'materials', label: 'Materials', description: 'Distinct media represented' },
+];
+
+const formatCount = (value) => {
+    if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+        return '—';
+    }
+    return value.toLocaleString();
+};
 
 const LandingPage = () => {
+    const [summary, setSummary] = useState(null);
+    const [loadingSummary, setLoadingSummary] = useState(true);
+    const [summaryError, setSummaryError] = useState(null);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const fetchSummary = async () => {
+            try {
+                setLoadingSummary(true);
+                setSummaryError(null);
+                const response = await api.get('/objects/summary');
+                if (cancelled) return;
+                if (!response || response.status === 204 || !response.data) {
+                    setSummary(null);
+                    return;
+                }
+                setSummary(response.data);
+            } catch {
+                if (cancelled) return;
+                setSummaryError('Live collection totals are temporarily unavailable.');
+            } finally {
+                if (!cancelled) {
+                    setLoadingSummary(false);
+                }
+            }
+        };
+
+        fetchSummary();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
     return (
-        <div className="flex flex-col min-h-full w-full overflow-y-auto bg-gray-50">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50">
             {/* Hero Section */}
-            <div className="bg-white border-b border-gray-200">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 text-center">
-                    <h1 className="text-4xl font-extrabold text-gray-900 sm:text-5xl md:text-6xl">
-                        <span className="block">Explore the Past</span>
-                        <span className="block text-blue-600">Academic Artifact Database</span>
+            <section className="bg-white border-b border-gray-200">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center">
+                    <h1 className="text-4xl font-extrabold text-gray-900 tracking-tight sm:text-5xl md:text-6xl">
+                        Seeing Ancient Work
                     </h1>
-                    <p className="mt-3 max-w-md mx-auto text-base text-gray-500 sm:text-lg md:mt-5 md:text-xl md:max-w-3xl">
-                        Discover and analyze historical artifacts with our comprehensive database.
-                        Visualize distributions on maps, filter by timelines, and explore detailed records.
+                    <p className="mt-5 max-w-2xl mx-auto text-base text-gray-600 sm:text-lg md:text-xl leading-relaxed">
+                        A curated digital catalog of ancient artifacts depicting craft, trade, and everyday labor.
+                        Browse surviving works by material, era, and findspot, or explore their geographic distribution on the map.
                     </p>
-                    <div className="mt-5 max-w-md mx-auto sm:flex sm:justify-center md:mt-8">
-                        <div className="rounded-md shadow">
-                            <Link
-                                to="/search"
-                                className="w-full flex items-center justify-center px-8 py-3 border border-transparent text-base font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 md:py-4 md:text-lg md:px-10"
-                            >
-                                Get Started
-                            </Link>
-                        </div>
-                        <div className="mt-3 rounded-md shadow sm:mt-0 sm:ml-3">
-                            <Link
-                                to="/map"
-                                className="w-full flex items-center justify-center px-8 py-3 border border-transparent text-base font-medium rounded-md text-blue-600 bg-white hover:bg-gray-50 md:py-4 md:text-lg md:px-10"
-                            >
-                                View Map
-                            </Link>
-                        </div>
+                    <div className="mt-8 max-w-md mx-auto flex flex-col sm:flex-row sm:justify-center gap-3">
+                        <Link
+                            to="/search"
+                            className="w-full sm:w-auto flex items-center justify-center px-8 py-3 text-base font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:py-3.5 md:px-9"
+                        >
+                            Explore Collection
+                        </Link>
+                        <Link
+                            to="/map"
+                            className="w-full sm:w-auto flex items-center justify-center px-8 py-3 border border-gray-300 text-base font-medium rounded-lg text-gray-800 bg-white hover:bg-gray-50 shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:py-3.5 md:px-9"
+                        >
+                            View Map
+                        </Link>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            {/* Features Section (Placeholder) */}
-            <div className="py-12 bg-gray-50">
+            {/* Running Totals / Collection Summary */}
+            <section aria-labelledby="collection-summary-heading" className="py-12 bg-gray-50">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center">
+                        <h2
+                            id="collection-summary-heading"
+                            className="text-xs text-blue-600 font-semibold tracking-wider uppercase"
+                        >
+                            Collection at a Glance
+                        </h2>
+                        <p className="mt-2 text-2xl leading-8 font-bold tracking-tight text-gray-900 sm:text-3xl">
+                            Running Totals
+                        </p>
+                    </div>
+
+                    {summaryError && (
+                        <div
+                            role="alert"
+                            className="mt-6 max-w-xl mx-auto rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 text-center"
+                        >
+                            {summaryError}
+                        </div>
+                    )}
+
+                    <dl
+                        aria-busy={loadingSummary}
+                        className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6"
+                    >
+                        {SUMMARY_METRICS.map((metric) => {
+                            const value = summary ? summary[metric.key] : null;
+                            return (
+                                <div
+                                    key={metric.key}
+                                    className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm text-center"
+                                >
+                                    <dd className="text-3xl sm:text-4xl font-bold text-gray-900 tabular-nums">
+                                        {loadingSummary ? '—' : formatCount(value)}
+                                    </dd>
+                                    <dt className="mt-2 text-sm font-semibold text-blue-700 uppercase tracking-wide">
+                                        {metric.label}
+                                    </dt>
+                                    <dd className="mt-1 text-xs text-gray-500">{metric.description}</dd>
+                                </div>
+                            );
+                        })}
+                    </dl>
+                </div>
+            </section>
+
+            {/* Creators Section */}
+            <section className="py-12 bg-gray-50 border-t border-gray-200">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                     <div className="lg:text-center">
-                        <h2 className="text-base text-blue-600 font-semibold tracking-wide uppercase">Features</h2>
-                        <p className="mt-2 text-3xl leading-8 font-extrabold tracking-tight text-gray-900 sm:text-4xl">
-                            A better way to research
+                        <h2 className="text-xs text-blue-600 font-semibold tracking-wider uppercase">Creators</h2>
+                        <p className="mt-2 text-2xl leading-8 font-bold tracking-tight text-gray-900 sm:text-3xl">
+                            Project Team &amp; Sponsorship
                         </p>
-                        <p className="mt-4 max-w-2xl text-xl text-gray-500 lg:mx-auto">
-                            Powerful tools for exploring, analyzing, and citing historical artifacts from major world museums.
+                        <p className="mt-3 max-w-2xl text-base sm:text-lg text-gray-600 lg:mx-auto">
+                            Built at Washington State University for the Seeing Ancient Work digital research initiative.
                         </p>
                     </div>
 
-                    <div className="mt-10">
-                        <div className="space-y-10 md:space-y-0 md:grid md:grid-cols-2 md:gap-x-8 md:gap-y-10">
-                            {[
-                                {
-                                    name: 'Advanced Search',
-                                    description: 'Filter artifacts by material, date range, and tags. Our fuzzy date system handles imprecise historical dating like "c. 350–400 AD" with precision.',
-                                },
-                                {
-                                    name: 'Interactive Maps',
-                                    description: 'Visualize artifact findspots on a global interactive map. Click any marker to explore the full record of discoveries from that region.',
-                                },
-                                {
-                                    name: 'Detailed Records',
-                                    description: 'Each artifact includes high-resolution imagery, dimensions, provenance data, and full Chicago-style bibliographic citations.',
-                                },
-                                {
-                                    name: 'Multi-Source Database',
-                                    description: 'Aggregates artifacts from the Metropolitan Museum of Art and the British Museum, with images permanently cached for reliable access.',
-                                },
-                            ].map((feature) => (
-                                <div key={feature.name} className="relative">
-                                    <dt>
-                                        <p className="ml-16 text-lg leading-6 font-medium text-gray-900">{feature.name}</p>
-                                    </dt>
-                                    <dd className="mt-2 ml-16 text-base text-gray-500">{feature.description}</dd>
+                    <ul role="list" className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        {CREATORS.map((member) => (
+                            <li
+                                key={member.name}
+                                className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm flex flex-col justify-between"
+                            >
+                                <div>
+                                    <span className="inline-block px-2.5 py-0.5 text-xs font-medium bg-blue-50 text-blue-700 rounded-full border border-blue-100">
+                                        {member.badge}
+                                    </span>
+                                    <h3 className="mt-3 text-base font-semibold text-gray-900">{member.name}</h3>
+                                    <p className="mt-1 text-sm text-gray-600 leading-relaxed">{member.role}</p>
                                 </div>
-                            ))}
-                        </div>
-                    </div>
+                                <p className="mt-4 text-xs font-medium text-gray-500">{member.affiliation}</p>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
-            </div>
-        </div>
+            </section>
+
+            {/* Contact Section */}
+            <footer className="bg-white border-t border-gray-200">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+                    <div>
+                        <h2 className="text-lg font-semibold text-gray-900">Questions or Research Inquiries?</h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                            Reach out regarding artifact records, citations, or academic collaboration at{' '}
+                            <span className="font-medium text-gray-900">{CONTACT_EMAIL}</span>.
+                        </p>
+                    </div>
+                    <a
+                        href={`mailto:${CONTACT_EMAIL}`}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                    >
+                        <svg
+                            aria-hidden="true"
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
+                            className="w-4 h-4 shrink-0"
+                        >
+                            <path d="M3 4a2 2 0 0 0-2 2v1.161l8.441 4.221a1.25 1.25 0 0 0 1.118 0L19 7.162V6a2 2 0 0 0-2-2H3Z" />
+                            <path d="m19 8.839-7.77 3.885a2.75 2.75 0 0 1-2.46 0L1 8.839V14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.839Z" />
+                        </svg>
+                        <span>Contact {CONTACT_EMAIL}</span>
+                    </a>
+                </div>
+            </footer>
+        </main>
     );
 };
 

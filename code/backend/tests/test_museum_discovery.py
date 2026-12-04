@@ -137,7 +137,7 @@ class TestDiscoveryAuthAndCatalog:
         }).status_code == 401
         assert client.post("/admin/discovery/import", json={"candidates": []}).status_code in (401, 422)
 
-    def test_listMuseums_authenticatedAdmin_returnsFivePredefinedMuseums(self, client):
+    def test_listMuseums_authenticatedAdmin_returnsAllPredefinedMuseums(self, client):
         # Arrange
         _login_admin(client)
 
@@ -147,10 +147,27 @@ class TestDiscoveryAuthAndCatalog:
         # Assert
         assert res.status_code == 200
         museums = res.json()
-        assert [m["id"] for m in museums] == ["met", "cma", "aic", "vam", "bm"]
+        assert [m["id"] for m in museums] == [
+            "met",
+            "cma",
+            "aic",
+            "vam",
+            "bm",
+            "mann",
+            "vatican",
+            "louvre",
+            "ashmolean",
+            "capitoline",
+            "edh",
+            "arachne",
+        ]
         bm_entry = next(m for m in museums if m["id"] == "bm")
         assert bm_entry["name"] == "The British Museum"
         assert bm_entry["present_location"] == "The British Museum, London"
+        edh_entry = next(m for m in museums if m["id"] == "edh")
+        assert edh_entry["name"] == "Epigraphic Database Heidelberg"
+        arachne_entry = next(m for m in museums if m["id"] == "arachne")
+        assert arachne_entry["name"] == "iDAI.objects Arachne"
         for m in museums:
             assert m["default_date_start"] == 0
             assert m["default_date_end"] == 899
@@ -723,6 +740,7 @@ class TestPersistentDiscoveryKeywords:
         assert "glass" in saved_lower
         assert "workshop" in saved_lower
         assert len(museum_discovery_service.DEFAULT_KEYWORDS) == 62
+        assert saved == sorted(saved, key=lambda kw: (kw.lower(), kw))
         assert all(m["default_keywords"] == saved for m in museums)
 
         # Assert search endpoint accepts all 62 keywords at once without 422
@@ -2359,3 +2377,806 @@ class TestWorkerDepictionDiscoveryMode:
             "keywords": ["potter"],
             "min_worker_score": 101,
         }).status_code == 422
+
+
+class TestPhase0ModularRegistry:
+    """Normal, Edge, and Extraordinary tests for Phase 0 modular museum registry & WikidataCollectionAdapter."""
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_wikidataCollectionAdapter_customMuseumConfig_searchesFormatsAndRecoversImages(self, mock_get):
+        # Arrange
+        from types import SimpleNamespace
+        from src.services.museums import ExistingArtifactIndex, WikidataCollectionAdapter
+
+        class MannDemoAdapter(WikidataCollectionAdapter):
+            museum_id = "mann"
+            museum_name = "Museo Archeologico Nazionale di Napoli"
+            present_location = "Museo Archeologico Nazionale di Napoli, Naples"
+            description = "Pompeii and Herculaneum collections via Wikidata."
+            collection_qids = ("Q637248",)
+            source_prefix = "MANN"
+            preferred_url_domains = ("mann-napoli.it",)
+
+        srsearch_queries = []
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            params = params or {}
+            if "wikidata.org/w/api.php" in url and params.get("list") == "search":
+                srsearch_queries.append(params.get("srsearch", ""))
+                return _mock_response({
+                    "query": {
+                        "search": [{"title": "Q999001"}],
+                    }
+                })
+            if "wikidata.org/w/api.php" in url and params.get("action") == "wbgetentities":
+                props = params.get("props", "")
+                if "claims" in props:
+                    return _mock_response({
+                        "entities": {
+                            "Q999001": {
+                                "labels": {"en": {"value": "Pompeii Bakery Fresco"}},
+                                "descriptions": {"en": {"value": "Roman wall painting depicting bakers"}},
+                                "claims": {
+                                    "P31": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q3305213"}}}}],
+                                    "P571": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "time", "value": {"time": "+0065-00-00T00:00:00Z", "precision": 9}}}}],
+                                    "P18": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": "Pompeii_bakery.jpg"}}}],
+                                    "P973": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": "https://mann-napoli.it/en/opera/9012"}}}],
+                                    "P180": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q160131"}}}}],
+                                },
+                            }
+                        }
+                    })
+                return _mock_response({
+                    "entities": {
+                        "Q3305213": {"labels": {"en": {"value": "painting"}}},
+                        "Q160131": {"labels": {"en": {"value": "baker"}}},
+                    }
+                })
+            if "commons.wikimedia.org/w/api.php" in url:
+                return _mock_response({
+                    "query": {
+                        "pages": {
+                            "1": {
+                                "title": "File:Pompeii_bakery.jpg",
+                                "imageinfo": [{
+                                    "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Pompeii_bakery.jpg/800px-Pompeii_bakery.jpg",
+                                    "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Pompeii_bakery.jpg",
+                                    "extmetadata": {"ImageDescription": {"value": "Bakers in Pompeii shop."}},
+                                }],
+                            }
+                        }
+                    }
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = fake_get
+
+        db = TestingSessionLocal()
+        try:
+            adapter = MannDemoAdapter()
+            idx = ExistingArtifactIndex(db)
+
+            # Act 1: Discover
+            candidates, fetched, dupes, rej, filtered = adapter.discover(
+                keywords=["baker"],
+                date_start=0,
+                date_end=899,
+                limit=5,
+                index=idx,
+                search_mode="broad",
+            )
+
+            # Act 2: Recover images
+            mock_obj = SimpleNamespace(
+                id=42,
+                external_url="https://mann-napoli.it/en/opera/9012",
+                present_location=adapter.present_location,
+            )
+            recovered = adapter.recover_images(
+                mock_obj,
+                ["MANN Q999001 / File:Pompeii_bakery.jpg"],
+            )
+        finally:
+            db.close()
+
+        # Assert
+        assert any("haswbstatement:P195=Q637248|P276=Q637248" in q for q in srsearch_queries)
+        assert len(candidates) == 1
+        assert candidates[0]["museum_id"] == "mann"
+        assert candidates[0]["inventory_number"] == "MANN-Q999001"
+        assert candidates[0]["external_url"] == "https://mann-napoli.it/en/opera/9012"
+        assert candidates[0]["images"][0]["source_identifier"].startswith("MANN Q999001 / File:")
+        assert recovered == [
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Pompeii_bakery.jpg/800px-Pompeii_bakery.jpg"
+        ]
+
+    def test_provenanceRegistry_customRuleAndBuiltins_preservePrecedenceAndCleanup(self):
+        # Arrange
+        import re
+        from src.services.museums.provenance import (
+            MuseumProvenanceRule,
+            extract_museum_provenance,
+            register_provenance_rule,
+            unregister_provenance_rule,
+        )
+
+        custom_rule = MuseumProvenanceRule(
+            museum_id="test_custom",
+            url_patterns=(re.compile(r"custom-museum\.example\.org/item/(\d+)", re.IGNORECASE),),
+            source_id_patterns=(re.compile(r"\bCUST\s+(C\d+)\b", re.IGNORECASE),),
+            location_substrings=("custom example museum",),
+            uppercase_source_id=True,
+        )
+
+        # Act & Assert
+        try:
+            register_provenance_rule(custom_rule)
+            assert extract_museum_provenance(external_url="https://custom-museum.example.org/item/9012") == ("test_custom", "9012")
+            assert extract_museum_provenance(source_identifiers=["CUST c999001 / File:x.jpg"]) == ("test_custom", "C999001")
+            assert extract_museum_provenance(present_location="Custom Example Museum") == ("test_custom", None)
+            # Built-in rules remain intact
+            assert extract_museum_provenance(external_url="https://www.metmuseum.org/art/collection/search/241792") == ("met", "241792")
+            assert extract_museum_provenance(external_url="https://www.wikidata.org/wiki/Q12345") == ("bm", "Q12345")
+        finally:
+            unregister_provenance_rule("test_custom")
+
+        assert extract_museum_provenance(external_url="https://custom-museum.example.org/item/9012") == (None, None)
+
+    def test_schemaMaxLengthAndUnmatchedRecovery_edgeBoundaries(self):
+        # Arrange
+        from types import SimpleNamespace
+        from src.schemas import DiscoverySearchRequest
+        from src.services.museum_discovery_service import MuseumDiscoveryService
+
+        max_len_meta = [
+            m for m in DiscoverySearchRequest.model_fields["museums"].metadata
+            if hasattr(m, "max_length")
+        ]
+
+        # Assert Edge 1: Schema supports expanded museum lists (>= 25)
+        assert max_len_meta and max_len_meta[0].max_length >= 25
+
+        # Act & Assert Edge 2: Unmatched object returns ([], "obj")
+        db = TestingSessionLocal()
+        try:
+            svc = MuseumDiscoveryService(db)
+            urls, prefix = svc._infer_recovery_urls(
+                SimpleNamespace(id=1, external_url="", present_location="Unknown Museum", inventory_number="X-1"),
+                [],
+            )
+            assert urls == []
+            assert prefix == "obj"
+        finally:
+            db.close()
+
+    def test_wikidataCollectionAdapter_emptyQidsAndNullProvenance_extraordinaryGuards(self):
+        # Arrange
+        from src.services.museums import ExistingArtifactIndex, WikidataCollectionAdapter
+        from src.services.museums.provenance import extract_museum_provenance
+
+        class BrokenWikidataAdapter(WikidataCollectionAdapter):
+            museum_id = "bm"
+            museum_name = "Broken"
+            present_location = "Nowhere"
+            collection_qids = ()
+
+        db = TestingSessionLocal()
+        try:
+            idx = ExistingArtifactIndex(db)
+            # Act & Assert Extraordinary 1: Empty collection_qids fails loudly
+            with pytest.raises(ValueError, match="collection_qids"):
+                BrokenWikidataAdapter().discover(
+                    keywords=["potter"],
+                    date_start=0,
+                    date_end=899,
+                    limit=5,
+                    index=idx,
+                )
+        finally:
+            db.close()
+
+        # Act & Assert Extraordinary 2: Empty/None provenance returns (None, None)
+        assert extract_museum_provenance(
+            external_url=None,
+            source_identifiers=[None, ""],
+            present_location="",
+            inventory_number=None,
+        ) == (None, None)
+
+
+class TestWave1AndWave2Adapters:
+    """Normal, Edge, and Extraordinary tests for the 5 Wave 1 Wikidata museums + EDH & Arachne."""
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_search_wave1WikidataAndWave2EdhArachne_extractsFullMetadata(self, mock_get, client):
+        # Arrange
+        _login_admin(client)
+        srsearch_queries = []
+
+        def _wd_entity(qid, label, desc, fname, year_iso="+0150-00-00T00:00:00Z", ext=None):
+            claims = {
+                "P31": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q174705"}}}}],
+                "P571": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "time", "value": {"time": year_iso, "precision": 9}}}}],
+                "P18": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": fname}}}],
+                "P180": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q160131"}}}}],
+            }
+            if ext:
+                claims["P973"] = [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": ext}}}]
+            return {
+                "labels": {"en": {"value": label}},
+                "descriptions": {"en": {"value": desc}},
+                "claims": claims,
+            }
+
+        wd_by_collection = {
+            "Q637248": ("Q700001", _wd_entity("Q700001", "Pompeii Baker Relief", "Roman bakery relief", "Mann_baker.jpg", "+0070-00-00T00:00:00Z", "https://mann-napoli.it/en/opera/7001")),
+            "Q182955": ("Q700002", _wd_entity("Q700002", "Gold-Glass Artisan Roundel", "Early Christian craftsman roundel", "Vat_glass.jpg", "+0350-00-00T00:00:00Z")),
+            "Q19675": ("Q700003", _wd_entity("Q700003", "Roman Potter Stele", "Funerary stele of a potter", "Louvre_potter.jpg", "+0200-00-00T00:00:00Z", "https://collections.louvre.fr/ark:/53355/cl010000001")),
+            "Q636400": ("Q700004", _wd_entity("Q700004", "Romano-British Smith Altar", "Relief showing a blacksmith", "Ashm_smith.jpg", "+0250-00-00T00:00:00Z")),
+            "Q333906": ("Q700005", _wd_entity("Q700005", "Ostia Carpenter Relief", "Relief of carpenter workshop", "Cap_carpenter.jpg", "+0180-00-00T00:00:00Z")),
+        }
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            params = params or {}
+            if "wikidata.org/w/api.php" in url and params.get("list") == "search":
+                sr = params.get("srsearch", "")
+                srsearch_queries.append(sr)
+                for qid_col, (ent_qid, _) in wd_by_collection.items():
+                    if qid_col in sr:
+                        return _mock_response({"query": {"search": [{"title": ent_qid}]}})
+                return _mock_response({"query": {"search": []}})
+            if "wikidata.org/w/api.php" in url and params.get("action") == "wbgetentities":
+                ids = params.get("ids", "").split("|")
+                if "claims" in params.get("props", ""):
+                    ents = {
+                        ent_qid: ent_data
+                        for _, (ent_qid, ent_data) in wd_by_collection.items()
+                        if ent_qid in ids
+                    }
+                    return _mock_response({"entities": ents})
+                return _mock_response({
+                    "entities": {
+                        "Q174705": {"labels": {"en": {"value": "relief"}}},
+                        "Q160131": {"labels": {"en": {"value": "baker"}}},
+                    }
+                })
+            if "commons.wikimedia.org/w/api.php" in url:
+                pages = {}
+                for idx, title in enumerate(params.get("titles", "").split("|"), start=1):
+                    fname = title.removeprefix("File:")
+                    pages[str(idx)] = {
+                        "title": f"File:{fname}",
+                        "imageinfo": [{
+                            "thumburl": f"https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/{fname}/800px-{fname}",
+                            "url": f"https://upload.wikimedia.org/wikipedia/commons/1/11/{fname}",
+                            "extmetadata": {"ImageDescription": {"value": f"Photo of {fname}"}},
+                        }],
+                    }
+                return _mock_response({"query": {"pages": pages}})
+            if "edh.ub.uni-heidelberg.de/data/api/inschrift/suche" in url:
+                return _mock_response({
+                    "total": 1,
+                    "items": [{
+                        "hd_nr": "HD012345",
+                        "not_before": 100,
+                        "not_after": 200,
+                        "transcription": "D M / L VALERIUS PISTOR FECIT",
+                        "material": "Marble",
+                        "type_of_monument": "Funerary stele",
+                        "type_of_inscription": "Epitaph",
+                        "findspot_modern": "Rome",
+                        "province": "Roma",
+                        "country": "Italy",
+                        "height": 42.5,
+                        "width": 31.0,
+                        "commentary": "Funerary inscription for a baker (pistor).",
+                        "literature": ["CIL VI 9999"],
+                        "fotos": [{"url": "https://edh.ub.uni-heidelberg.de/fotos/HD012345.jpg"}],
+                    }],
+                })
+            if "arachne.dainst.org/data/search" in url:
+                return _mock_response({
+                    "entities": [{
+                        "entityId": 2087145,
+                        "type": "Einzelobjekte",
+                        "title": "Relief eines Schmieds",
+                        "subtitle": "Marmor · 2. Jh. n. Chr.",
+                        "thumbnailId": 2168232,
+                    }],
+                })
+            if "arachne.dainst.org/data/entity/2087145" in url:
+                return _mock_response({
+                    "entityId": 2087145,
+                    "title": "Relief of a Blacksmith in Workshop",
+                    "subtitle": "Marble · 2. Jh. n. Chr.",
+                    "material": "Marble",
+                    "inventoryNumber": "INV-445",
+                    "places": [{"name": "Ostia", "location": {"lat": 41.755, "lon": 12.29}}],
+                    "dimensions": {"height": 38.0, "width": 52.0},
+                    "images": [{"imageId": 2168232}],
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = fake_get
+
+        # Act
+        res = client.post("/admin/discovery/search", json={
+            "museums": ["mann", "vatican", "louvre", "ashmolean", "capitoline", "edh", "arachne"],
+            "keywords": ["baker"],
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 5,
+            "search_mode": "broad",
+        })
+
+        # Assert
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total_new"] == 7
+        by_museum = {c["museum_id"]: c for c in data["candidates"]}
+        assert set(by_museum.keys()) == {"mann", "vatican", "louvre", "ashmolean", "capitoline", "edh", "arachne"}
+        assert by_museum["mann"]["images"][0]["source_identifier"].startswith("MANN Q700001 / File:")
+        assert by_museum["vatican"]["images"][0]["source_identifier"].startswith("VAT Q700002 / File:")
+        assert by_museum["louvre"]["images"][0]["source_identifier"].startswith("LOUVRE Q700003 / File:")
+        assert by_museum["ashmolean"]["images"][0]["source_identifier"].startswith("ASHM Q700004 / File:")
+        assert by_museum["capitoline"]["images"][0]["source_identifier"].startswith("CAP Q700005 / File:")
+        assert by_museum["edh"]["inventory_number"] == "HD012345"
+        assert by_museum["edh"]["inscription_present"] is True
+        assert "PISTOR" in by_museum["edh"]["inscription_1"]
+        assert by_museum["edh"]["images"][0]["file_url"] == "https://edh.ub.uni-heidelberg.de/fotos/HD012345.jpg"
+        assert by_museum["arachne"]["inventory_number"] == "INV-445"
+        assert by_museum["arachne"]["date_start"] == 101
+        assert by_museum["arachne"]["date_end"] == 200
+        assert by_museum["arachne"]["images"][0]["file_url"] == "https://arachne.dainst.org/data/image/2168232"
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_edhAndArachne_edgePhotoFallbackBceDatingAndRecovery(self, mock_get):
+        # Arrange
+        from types import SimpleNamespace
+        from src.services.museums import (
+            ArachneMuseumAdapter,
+            EdhEpigraphicAdapter,
+            ExistingArtifactIndex,
+            extract_museum_provenance,
+        )
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            params = params or {}
+            if "edh.ub.uni-heidelberg.de/data/api/inschrift/suche" in url:
+                return _mock_response({
+                    "items": [{
+                        "hd_nr": "HD099999",
+                        "not_before": 0,
+                        "not_after": 50,
+                        "atext1": "FABER FERRARIUS",
+                    }]
+                })
+            if "edh.ub.uni-heidelberg.de/data/api/foto/suche" in url:
+                return _mock_response({
+                    "items": [{"url": "https://edh.ub.uni-heidelberg.de/fotos/HD099999.jpg"}]
+                })
+            if "arachne.dainst.org/data/search" in url:
+                return _mock_response({
+                    "entities": [{
+                        "entityId": 3001,
+                        "title": "Greek Vase",
+                        "subtitle": "5. Jh. v. Chr.",
+                        "thumbnailId": 4001,
+                    }]
+                })
+            if "arachne.dainst.org/data/entity/3001" in url:
+                return _mock_response({
+                    "entityId": 3001,
+                    "title": "Attic Vase of a Potter",
+                    "subtitle": "5. Jh. v. Chr.",
+                    "thumbnailId": 4001,
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = fake_get
+        db = TestingSessionLocal()
+        try:
+            idx = ExistingArtifactIndex(db)
+            # Edge 1: EDH falls back to /foto/suche when inline fotos missing + handles 0 CE
+            edh_adapter = EdhEpigraphicAdapter()
+            edh_cands, *_ = edh_adapter.discover(["faber"], 0, 899, 5, idx, search_mode="broad")
+            assert len(edh_cands) == 1
+            assert edh_cands[0]["date_start"] == 0
+            assert edh_cands[0]["images"][0]["file_url"] == "https://edh.ub.uni-heidelberg.de/fotos/HD099999.jpg"
+
+            # Edge 2: Arachne BCE "5. Jh. v. Chr." excluded from 0..899, included in -500..0
+            arachne_adapter = ArachneMuseumAdapter()
+            out_of_range, *_ = arachne_adapter.discover(["potter"], 0, 899, 5, idx, search_mode="broad")
+            assert out_of_range == []
+            in_range, *_ = arachne_adapter.discover(["potter"], -500, 0, 5, idx, search_mode="broad")
+            assert len(in_range) == 1
+            assert in_range[0]["date_start"] == -500
+            assert in_range[0]["date_end"] == -401
+
+            # Edge 3: Image recovery for EDH and Arachne
+            assert edh_adapter.recover_images(
+                SimpleNamespace(id=1, external_url="https://edh.ub.uni-heidelberg.de/edh/inschrift/HD099999"),
+                ["EDH HD099999"],
+            ) == ["https://edh.ub.uni-heidelberg.de/fotos/HD099999.jpg"]
+            assert arachne_adapter.recover_images(
+                SimpleNamespace(id=2, external_url="https://arachne.dainst.org/entity/3001"),
+                ["Arachne 3001 / 4001"],
+            ) == ["https://arachne.dainst.org/data/image/4001"]
+        finally:
+            db.close()
+
+        # Edge 4: Wikidata provenance disambiguates Vatican vs BM cleanly
+        assert extract_museum_provenance(
+            external_url="https://www.wikidata.org/wiki/Q700002",
+            source_identifiers=["VAT Q700002 / File:Vat_glass.jpg"],
+        ) == ("vatican", "Q700002")
+        assert extract_museum_provenance(
+            external_url="https://www.wikidata.org/wiki/Q700099",
+            present_location="Vatican Museums, Vatican City",
+        ) == ("vatican", "Q700099")
+        assert extract_museum_provenance(
+            external_url="https://www.wikidata.org/wiki/Q12345",
+        ) == ("bm", "Q12345")
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_edhAndArachne_extraordinaryUnsafeImagesAndPartialMuseumErrors(self, mock_get, client):
+        # Arrange
+        _login_admin(client)
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            if "edh.ub.uni-heidelberg.de/data/api/inschrift/suche" in url:
+                return _mock_response({
+                    "items": [{
+                        "hd_nr": "HD077777",
+                        "not_before": 100,
+                        "not_after": 200,
+                        "transcription": "PICTOR",
+                        "fotos": [
+                            {"url": "http://169.254.169.254/latest/meta-data/"},
+                            {"url": "https://evil.example.com/ssrf.jpg"},
+                        ],
+                    }]
+                })
+            if "edh.ub.uni-heidelberg.de/data/api/foto/suche" in url:
+                return _mock_response({"items": []})
+            if "arachne.dainst.org/data/search" in url:
+                raise RuntimeError("Arachne upstream 503")
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mock_get.side_effect = fake_get
+
+        # Act
+        res = client.post("/admin/discovery/search", json={
+            "museums": ["edh", "arachne"],
+            "keywords": ["pictor"],
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 5,
+            "search_mode": "broad",
+        })
+
+        # Assert: Unsafe SSRF/HTTP URLs rejected (0 candidates for edh) and Arachne error isolated in museum_reports
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total_new"] == 0
+        reports = {r["museum_id"]: r for r in data["museum_reports"]}
+        assert reports["edh"]["error"] is None
+        assert "Arachne upstream 503" in reports["arachne"]["error"]
+
+
+class TestLocationFiltering:
+    """Normal, Edge, and Extraordinary tests for Discovery Location filtering."""
+
+    def test_matchesLocation_normalDirectSynonymsAndMultiTermOr(self):
+        # Arrange
+        from src.services.museums import _matches_location, _parse_location_terms
+
+        pompeii_cand = {"findspot": "Pompeii, Campania", "production_location": "Roman"}
+        attic_cand = {"findspot": None, "production_location": "Greek, Attic"}
+        syria_cand = {"findspot": "Palmyra, Syria", "production_location": None}
+
+        # Act & Assert: Direct match + synonym expansions + multi-term OR
+        assert _parse_location_terms("  Rome , , egypt; ROME ") == ["Rome", "egypt"]
+        assert _matches_location(pompeii_cand, "Pompeii") is True
+        assert _matches_location(pompeii_cand, "Italy") is True
+        assert _matches_location(attic_cand, "Greece") is True
+        assert _matches_location(syria_cand, "Egypt, Syria") is True
+        assert _matches_location(syria_cand, "Greece") is False
+
+    @patch("src.services.museum_discovery_service.requests.post")
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_search_withLocation_forwardsUpstreamParamsAndFiltersNonMatchingCandidates(self, mock_get, mock_post, client):
+        # Arrange
+        _login_admin(client)
+        captured = {"met": [], "cma": [], "aic": [], "vam": [], "bm": []}
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            params = params or {}
+            if "collectionapi.metmuseum.org/public/collection/v1.1/search" in url:
+                captured["met"].append(params)
+                return _mock_response({"total": 2, "objectIDs": [70001, 70002]})
+            if url.endswith("/objects/70001"):
+                return _mock_response({
+                    "objectID": 70001,
+                    "isPublicDomain": True,
+                    "accessionNumber": "MET-ROME-1",
+                    "title": "Roman Glass Craftsman Cup",
+                    "objectDate": "3rd century CE",
+                    "objectBeginDate": 200,
+                    "objectEndDate": 299,
+                    "culture": "Roman",
+                    "city": "Rome",
+                    "country": "Italy",
+                    "objectURL": "https://www.metmuseum.org/art/collection/search/70001",
+                    "primaryImage": "https://images.metmuseum.org/CRDImages/md/original/rome1.jpg",
+                })
+            if url.endswith("/objects/70002"):
+                return _mock_response({
+                    "objectID": 70002,
+                    "isPublicDomain": True,
+                    "accessionNumber": "MET-EGYPT-2",
+                    "title": "Egyptian Glass Vessel",
+                    "objectDate": "3rd century CE",
+                    "objectBeginDate": 200,
+                    "objectEndDate": 299,
+                    "culture": "Egyptian",
+                    "country": "Egypt",
+                    "objectURL": "https://www.metmuseum.org/art/collection/search/70002",
+                    "primaryImage": "https://images.metmuseum.org/CRDImages/md/original/egypt2.jpg",
+                })
+            if "openaccess-api.clevelandart.org" in url:
+                captured["cma"].append(params)
+                return _mock_response({
+                    "data": [
+                        {
+                            "id": 80001,
+                            "accession_number": "CMA-ROME-1",
+                            "title": "Roman Potter Mold",
+                            "creation_date": "2nd century CE",
+                            "creation_date_earliest": 100,
+                            "creation_date_latest": 199,
+                            "find_spot": "Rome",
+                            "culture": ["Roman"],
+                            "url": "https://clevelandart.org/art/CMA-ROME-1",
+                            "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/cma1/web.jpg"}},
+                        },
+                        {
+                            "id": 80002,
+                            "accession_number": "CMA-CHINA-2",
+                            "title": "Han Potter Jar",
+                            "creation_date": "2nd century CE",
+                            "creation_date_earliest": 100,
+                            "creation_date_latest": 199,
+                            "find_spot": "Xi'an",
+                            "culture": ["China"],
+                            "url": "https://clevelandart.org/art/CMA-CHINA-2",
+                            "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/cma2/web.jpg"}},
+                        },
+                    ]
+                })
+            if "api.vam.ac.uk/v2/objects/search" in url:
+                captured["vam"].append(params)
+                return _mock_response({"records": [{"systemNumber": "O90001"}]})
+            if "api.vam.ac.uk/v2/museumobject/O90001" in url:
+                return _mock_response({
+                    "record": {
+                        "systemNumber": "O90001",
+                        "accessionNumber": "VAM-ROME-1",
+                        "titles": [{"title": "Roman Weaver Weight"}],
+                        "productionDates": [{"date": {"earliest": "100", "latest": "200", "text": "2nd century CE"}}],
+                        "placesOfOrigin": [{"place": {"text": "Rome, Italy"}, "association": {"text": "made"}}],
+                        "images": ["2006AB1234"],
+                    }
+                })
+            if "wikidata.org/w/api.php" in url and params.get("list") == "search":
+                captured["bm"].append(params)
+                return _mock_response({"query": {"search": [{"title": "Q910001"}]}})
+            if "wikidata.org/w/api.php" in url and params.get("action") == "wbgetentities":
+                if "Q910001" in (params.get("ids") or ""):
+                    return _mock_response({
+                        "entities": {
+                            "Q910001": {
+                                "labels": {"en": {"value": "Roman Baker Relief"}},
+                                "claims": {
+                                    "P571": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "time", "value": {"time": "+0150-00-00T00:00:00Z", "precision": 7}}}}],
+                                    "P18": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": "Rome_baker.jpg"}}}],
+                                    "P189": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q220"}}}}],
+                                },
+                            }
+                        }
+                    })
+                return _mock_response({"entities": {"Q220": {"labels": {"en": {"value": "Rome"}}}}})
+            if "commons.wikimedia.org/w/api.php" in url:
+                return _mock_response({
+                    "query": {
+                        "pages": {
+                            "1": {
+                                "title": "File:Rome_baker.jpg",
+                                "imageinfo": [{
+                                    "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Rome_baker.jpg/1000px-Rome_baker.jpg",
+                                    "url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Rome_baker.jpg",
+                                    "extmetadata": {},
+                                }],
+                            }
+                        }
+                    }
+                })
+            raise AssertionError(f"Unexpected GET {url}")
+
+        def fake_post(url, json=None, headers=None, timeout=10):
+            if "api.artic.edu/api/v1/artworks/search" in url:
+                captured["aic"].append(json)
+                return _mock_response({
+                    "config": {"iiif_url": "https://www.artic.edu/iiif/2"},
+                    "data": [
+                        {
+                            "id": 95001,
+                            "title": "Roman Glass Flask",
+                            "main_reference_number": "AIC-ROME-1",
+                            "date_display": "2nd century CE",
+                            "date_start": 100,
+                            "date_end": 199,
+                            "place_of_origin": "Rome, Italy",
+                            "is_public_domain": True,
+                            "image_id": "img-rome-1",
+                        },
+                        {
+                            "id": 95002,
+                            "title": "Syrian Flask",
+                            "main_reference_number": "AIC-SYR-2",
+                            "date_display": "2nd century CE",
+                            "date_start": 100,
+                            "date_end": 199,
+                            "place_of_origin": "Syria",
+                            "is_public_domain": True,
+                            "image_id": "img-syr-2",
+                        },
+                    ],
+                })
+            raise AssertionError(f"Unexpected POST {url}")
+
+        mock_get.side_effect = fake_get
+        mock_post.side_effect = fake_post
+
+        # Act
+        res = client.post(
+            "/admin/discovery/search",
+            json={
+                "museums": ["met", "cma", "aic", "vam", "bm"],
+                "keywords": ["glass"],
+                "date_start": 0,
+                "date_end": 899,
+                "limit_per_museum": 5,
+                "location": "  Rome  ",
+                "search_mode": "broad",
+                "save_keywords": False,
+            },
+        )
+
+        # Assert
+        assert res.status_code == 200
+        body = res.json()
+        invs = {c["inventory_number"] for c in body["candidates"]}
+        assert invs == {"MET-ROME-1", "CMA-ROME-1", "AIC-ROME-1", "VAM-ROME-1", "BM-Q910001"}
+
+        assert captured["met"][0]["geoLocation"] == "Rome"
+        assert captured["cma"][0]["q"] == "glass Rome"
+        assert any(
+            isinstance(f, dict) and "bool" in f and f["bool"]["should"][0]["multi_match"]["query"] == "Rome"
+            for f in captured["aic"][0]["query"]["bool"]["filter"]
+        )
+        assert captured["vam"][0]["q_place_name"] == "Rome"
+        assert captured["bm"][0]["srsearch"].endswith(" glass Rome")
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_locationFilter_edgeWhitespaceNullFieldsAndMultiTermOr(self, mock_get, client):
+        # Arrange
+        _login_admin(client)
+        from src.services.museums import _matches_location
+
+        assert _matches_location({"findspot": None, "production_location": None}, "Rome") is False
+        assert _matches_location({"findspot": None, "production_location": None}, "   ") is True
+
+        captured_cma_queries = []
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            params = params or {}
+            if "openaccess-api.clevelandart.org" in url:
+                captured_cma_queries.append(params.get("q"))
+                return _mock_response({
+                    "data": [
+                        {
+                            "id": 81001,
+                            "accession_number": "CMA-SYR-1",
+                            "title": "Syrian Glass Bowl",
+                            "creation_date": "3rd century CE",
+                            "creation_date_earliest": 200,
+                            "creation_date_latest": 299,
+                            "find_spot": "Syria",
+                            "culture": ["Syria"],
+                            "url": "https://clevelandart.org/art/CMA-SYR-1",
+                            "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/syr1/web.jpg"}},
+                        },
+                        {
+                            "id": 81002,
+                            "accession_number": "CMA-NOLOC-2",
+                            "title": "Unprovenanced Glass Bowl",
+                            "creation_date": "3rd century CE",
+                            "creation_date_earliest": 200,
+                            "creation_date_latest": 299,
+                            "find_spot": None,
+                            "culture": [],
+                            "url": "https://clevelandart.org/art/CMA-NOLOC-2",
+                            "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/noloc2/web.jpg"}},
+                        },
+                    ]
+                })
+            raise AssertionError(f"Unexpected GET {url}")
+
+        mock_get.side_effect = fake_get
+
+        # Act 1: Multi-term OR ("Egypt, Syria") keeps single keyword query in CMA and matches Syria
+        res_multi = client.post(
+            "/admin/discovery/search",
+            json={
+                "museums": ["cma"],
+                "keywords": ["glass"],
+                "date_start": 0,
+                "date_end": 899,
+                "limit_per_museum": 5,
+                "location": "Egypt, Syria",
+                "search_mode": "broad",
+                "save_keywords": False,
+            },
+        )
+        assert res_multi.status_code == 200
+        assert [c["inventory_number"] for c in res_multi.json()["candidates"]] == ["CMA-SYR-1"]
+        assert captured_cma_queries == ["glass"]
+
+        # Act 2: Whitespace-only location normalizes to None -> returns both candidates
+        res_blank = client.post(
+            "/admin/discovery/search",
+            json={
+                "museums": ["cma"],
+                "keywords": ["glass"],
+                "date_start": 0,
+                "date_end": 899,
+                "limit_per_museum": 5,
+                "location": "   ",
+                "search_mode": "broad",
+                "save_keywords": False,
+            },
+        )
+        assert res_blank.status_code == 200
+        assert len(res_blank.json()["candidates"]) == 2
+
+    def test_locationSchema_extraordinaryControlCharsAndOversizedInput_return422(self, client):
+        # Arrange
+        _login_admin(client)
+
+        # Act 1: Control character
+        res_ctrl = client.post(
+            "/admin/discovery/search",
+            json={
+                "museums": ["met"],
+                "keywords": ["glass"],
+                "date_start": 0,
+                "date_end": 899,
+                "location": "Rome\x00",
+            },
+        )
+        # Act 2: >120 chars
+        res_long = client.post(
+            "/admin/discovery/search",
+            json={
+                "museums": ["met"],
+                "keywords": ["glass"],
+                "date_start": 0,
+                "date_end": 899,
+                "location": "A" * 121,
+            },
+        )
+
+        # Assert
+        assert res_ctrl.status_code == 422
+        assert res_long.status_code == 422

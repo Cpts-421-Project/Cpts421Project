@@ -5,8 +5,7 @@ imports, and ingestion runs permanently skip them until explicitly unrejected.
 """
 from __future__ import annotations
 
-import re
-from typing import Iterable, List, Optional, Tuple
+from typing import List, Optional
 
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import SQLAlchemyError
@@ -14,109 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..logger import app_logger
 from ..models import Object, RejectedArtifact
-
-_MET_URL_RE = re.compile(r"metmuseum\.org/art/collection/search/(\d+)", re.IGNORECASE)
-_MET_SRC_RE = re.compile(r"Met Object ID\s+(\d+)", re.IGNORECASE)
-_VAM_URL_RE = re.compile(r"collections\.vam\.ac\.uk/item/([A-Za-z0-9_-]+)", re.IGNORECASE)
-_VAM_SRC_RE = re.compile(r"V&A\s+([A-Za-z0-9_-]+)", re.IGNORECASE)
-_AIC_URL_RE = re.compile(r"artic\.edu/artworks/(\d+)", re.IGNORECASE)
-_CMA_URL_RE = re.compile(r"clevelandart\.org/art/([^/?#]+)", re.IGNORECASE)
-_CMA_INV_RE = re.compile(r"^CMA-(\d+)$", re.IGNORECASE)
-_BM_URL_RE = re.compile(r"britishmuseum\.org/collection/object/([^/?#]+)", re.IGNORECASE)
-_BM_SRC_RE = re.compile(r"\bBM\s+(Q\d+)\b", re.IGNORECASE)
-_BM_WIKIDATA_URL_RE = re.compile(r"wikidata\.org/wiki/(Q\d+)", re.IGNORECASE)
-
-
-def normalize_key(val: Optional[str]) -> Optional[str]:
-    """Normalize an identifier key for case-insensitive matching."""
-    if not val or not isinstance(val, str):
-        return None
-    cleaned = val.strip().lower()
-    return cleaned or None
-
-
-def normalize_url(url: Optional[str]) -> Optional[str]:
-    """Normalize an external URL by trimming whitespace and trailing slashes."""
-    if not url or not isinstance(url, str):
-        return None
-    cleaned = url.strip().rstrip("/").lower()
-    return cleaned or None
-
-
-def extract_museum_provenance(
-    *,
-    external_url: Optional[str] = None,
-    source_identifiers: Optional[Iterable[Optional[str]]] = None,
-    present_location: Optional[str] = None,
-    inventory_number: Optional[str] = None,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Infer (museum_id, source_record_id) from stored object provenance fields."""
-    url = (external_url or "").strip()
-    inv = (inventory_number or "").strip()
-    loc = (present_location or "").lower()
-
-    if url:
-        match = _MET_URL_RE.search(url)
-        if match:
-            return "met", match.group(1)
-        match = _VAM_URL_RE.search(url)
-        if match:
-            return "vam", match.group(1)
-        match = _AIC_URL_RE.search(url)
-        if match:
-            return "aic", match.group(1)
-        match = _CMA_URL_RE.search(url)
-        if match:
-            cma_token = match.group(1)
-            cma_match = _CMA_INV_RE.match(cma_token)
-            if cma_match:
-                return "cma", cma_match.group(1)
-            inv_match = _CMA_INV_RE.match(inv)
-            return "cma", (inv_match.group(1) if inv_match else None)
-        match = _BM_URL_RE.search(url)
-        if match:
-            for raw_src in source_identifiers or ():
-                if isinstance(raw_src, str):
-                    src_match = _BM_SRC_RE.search(raw_src.strip())
-                    if src_match:
-                        return "bm", src_match.group(1).upper()
-            return "bm", match.group(1)
-        match = _BM_WIKIDATA_URL_RE.search(url)
-        if match:
-            return "bm", match.group(1).upper()
-
-    for raw_src in source_identifiers or ():
-        if not raw_src or not isinstance(raw_src, str):
-            continue
-        src = raw_src.strip()
-        if not src:
-            continue
-        match = _MET_SRC_RE.search(src)
-        if match:
-            return "met", match.group(1)
-        match = _VAM_SRC_RE.search(src)
-        if match:
-            return "vam", match.group(1)
-        match = _BM_SRC_RE.search(src)
-        if match:
-            return "bm", match.group(1).upper()
-
-    inv_match = _CMA_INV_RE.match(inv)
-    if inv_match:
-        return "cma", inv_match.group(1)
-
-    if "metropolitan museum" in loc:
-        return "met", None
-    if "cleveland museum" in loc:
-        return "cma", None
-    if "art institute of chicago" in loc:
-        return "aic", None
-    if "victoria and albert" in loc:
-        return "vam", None
-    if "british museum" in loc:
-        return "bm", None
-
-    return None, None
+from .museums.provenance import extract_museum_provenance, normalize_key, normalize_url
 
 
 def _clean_field(value: Optional[str], max_len: int, *, strip_trailing_slash: bool = False, lowercase: bool = False) -> Optional[str]:

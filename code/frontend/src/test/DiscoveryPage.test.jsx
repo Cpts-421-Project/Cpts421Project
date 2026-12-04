@@ -1,5 +1,5 @@
 /**
- * Frontend unit & integration tests for Admin Predefined Museum DiscoveryPage.
+ * Frontend unit & integration tests for Admin Museum DiscoveryPage.
  * Covers Normal, Edge, and Extraordinary cases following AAA pattern.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -211,7 +211,9 @@ describe('DiscoveryPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/Discovered Candidates \(2 new\)/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/3 existing\/duplicate item\(s\) automatically skipped/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 previously rejected item\(s\) excluded/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Material:').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Medium:')).not.toBeInTheDocument();
 
     // Deselect one candidate and import remaining 1
     fireEvent.click(screen.getByLabelText('Select Gold-Glass Fragment'));
@@ -417,6 +419,8 @@ describe('DiscoveryPage', () => {
     });
     expect(screen.getByText('Searching')).toBeInTheDocument();
     expect(screen.getByText('Queued')).toBeInTheDocument();
+    expect(screen.getByText('Previously Rejected')).toBeInTheDocument();
+    expect(screen.getByText(/1 previously rejected/i)).toBeInTheDocument();
 
     // Finish split chunk + emit final complete event
     const finalPayload = {
@@ -454,7 +458,7 @@ describe('DiscoveryPage', () => {
           total_new: 1,
           total_duplicates_skipped: 1,
           result: finalPayload,
-          message: 'Discovery complete: 1 new artifact(s) found, 1 duplicate(s) skipped.',
+          message: 'Discovery complete: 1 new artifact(s) found, 1 previously rejected.',
         }) + '\n'
       )
     );
@@ -720,15 +724,16 @@ describe('DiscoveryPage', () => {
     // Act 1: Run discovery search and verify previously rejected breakdown renders
     fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
     await waitFor(() => {
-      expect(screen.getByText(/4 existing\/duplicate item\(s\) automatically skipped \(2 previously rejected\)\./i)).toBeInTheDocument();
+      expect(screen.getByText(/2 previously rejected item\(s\) and 2 existing catalog item\(s\) excluded\./i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/4 skipped \(2 rejected\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 previously rejected · 2 existing/i)).toBeInTheDocument();
+    expect(screen.queryByText(/\bskipped\b/i)).not.toBeInTheDocument();
 
     // Act 2: Reject candidate directly
     fireEvent.click(screen.getByRole('button', { name: 'Reject Blown Glass Unguentarium' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(/Rejected .Blown Glass Unguentarium.\. It will be skipped in future searches\./i);
+      expect(screen.getByRole('status')).toHaveTextContent(/Rejected .Blown Glass Unguentarium.\. It will be marked as previously rejected in future searches\./i);
     });
     expect(api.post).toHaveBeenCalledWith('/admin/discovery/reject', {
       candidates: [
@@ -1002,7 +1007,7 @@ describe('DiscoveryPage', () => {
     expect(api.post).toHaveBeenCalledWith(
       '/admin/discovery/search',
       expect.objectContaining({
-        keywords: ['potter', 'shoemaker', 'ergasterion'],
+        keywords: ['ergasterion', 'potter', 'shoemaker'],
         date_start: -3000,
         date_end: 500,
         search_mode: 'worker_depictions',
@@ -1071,8 +1076,15 @@ describe('DiscoveryPage', () => {
       expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
     });
 
-    // Act 1: Toggle Strict checkbox -> sends min_worker_score: 65
-    fireEvent.click(screen.getByLabelText(/Strict: High-confidence worker depictions only/i));
+    // Act 1: Adjust Depiction Strictness slider from default 35 -> 65 -> sends min_worker_score: 65
+    const strictnessSlider = screen.getByLabelText('Depiction Strictness');
+    expect(strictnessSlider).toHaveAttribute('type', 'range');
+    expect(strictnessSlider).toHaveValue('35');
+    fireEvent.change(strictnessSlider, { target: { value: '65' } });
+    expect(strictnessSlider).toHaveValue('65');
+    expect(screen.getByText(/Min Score: 65/i)).toBeInTheDocument();
+    expect(screen.getByText(/Strict \(High Confidence\)/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
     expect(await screen.findByText('Meketre Bakery Model')).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith(
@@ -1088,9 +1100,9 @@ describe('DiscoveryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /All Results \(2\)/i }));
     expect(screen.getByText('Shabti Servant Figure')).toBeInTheDocument();
 
-    // Act 3: Switch to Broad Keyword Search -> hides Strict checkbox and sends search_mode: 'broad'
+    // Act 3: Switch to Broad Keyword Search -> hides Depiction Strictness slider and sends search_mode: 'broad'
     fireEvent.click(screen.getByLabelText(/Broad Keyword Search/i));
-    expect(screen.queryByLabelText(/Strict: High-confidence/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Depiction Strictness')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith(
@@ -1156,5 +1168,362 @@ describe('DiscoveryPage', () => {
     expect(
       await screen.findByText(/12 record\(s\) matched your keywords but scored below the worker depiction threshold/i)
     ).toBeInTheDocument();
+  });
+
+  it('DiscoveryPage_museumsHeadingValidationAndLoadFallback_useMuseumsLabelWithoutPredefined', async () => {
+    // Arrange 1: Normal + Edge (heading, legend, and empty museum selection validation)
+    api.get.mockResolvedValueOnce({ data: MOCK_MUSEUMS });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('heading', { name: 'Discover Artifacts from Museums', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Museums')).toBeInTheDocument();
+    expect(screen.queryByText(/predefined/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+    expect(await screen.findByText('Select at least one museum.')).toBeInTheDocument();
+    unmount();
+
+    // Arrange 2: Extraordinary (museum endpoint network failure without response.data.detail)
+    api.get.mockRejectedValueOnce(new Error('Network down'));
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load museums.');
+  });
+
+  it('DiscoveryPage_alphabeticalKeywordsAndStrictnessSliderBoundaries_sortsCaseInsensitivelyAndPreservesZeroAndHundred', async () => {
+    // Arrange: Unsorted mixed-case & noisy default_keywords from API
+    api.get.mockResolvedValueOnce({
+      data: [
+        {
+          ...MOCK_MUSEUMS[0],
+          default_keywords: ['workshop', '', null, 'apprentice', 'Daedalus', 'baker'],
+        },
+      ],
+    });
+    api.post.mockImplementation((url, body) => {
+      if (url === '/admin/discovery/keywords') {
+        return Promise.resolve({
+          data: {
+            keyword: body.keyword,
+            keywords: ['workshop', 'apprentice', 'Daedalus', 'baker', body.keyword],
+            created: true,
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          candidates: [],
+          total_new: 0,
+          total_duplicates_skipped: 0,
+          total_rejected_skipped: 0,
+          total_filtered_non_worker: 0,
+          museum_reports: [],
+        },
+      });
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('The Metropolitan Museum of Art')).toBeInTheDocument();
+    });
+
+    const getRenderedKeywords = () =>
+      screen
+        .getAllByRole('button', { name: /^Remove keyword /i })
+        .map((btn) => btn.getAttribute('aria-label').replace(/^Remove keyword /, ''));
+
+    // Assert Normal 1: Loaded keywords are filtered & sorted case-insensitively
+    expect(getRenderedKeywords()).toEqual(['apprentice', 'baker', 'Daedalus', 'workshop']);
+
+    // Act & Assert Normal 2: Adding "amphora" inserts alphabetically even if API returns unsorted list
+    fireEvent.change(screen.getByLabelText(/Add keyword/i), { target: { value: 'amphora' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Keyword' }));
+    await waitFor(() => {
+      expect(getRenderedKeywords()).toEqual(['amphora', 'apprentice', 'baker', 'Daedalus', 'workshop']);
+    });
+
+    // Act & Assert Normal 3: Applying a preset also renders preset keywords alphabetically
+    fireEvent.click(screen.getByRole('button', { name: 'All Ancient Workers' }));
+    const presetRendered = getRenderedKeywords();
+    const expectedPresetSorted = [...presetRendered].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: 'base' })
+    );
+    expect(presetRendered).toEqual(expectedPresetSorted);
+
+    // Act & Assert Edge + Extraordinary: Slider boundaries 0 (INV-UI-01), 100, clamping, and Reset Defaults
+    const slider = screen.getByLabelText('Depiction Strictness');
+    fireEvent.change(slider, { target: { value: '-25' } });
+    expect(slider).toHaveValue('0');
+    expect(screen.getByText(/Permissive \(All Matches\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith(
+        '/admin/discovery/search',
+        expect.objectContaining({ min_worker_score: 0 }),
+        expect.any(Object)
+      );
+    });
+
+    fireEvent.change(slider, { target: { value: '150' } });
+    expect(slider).toHaveValue('100');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+    expect(slider).toHaveValue('35');
+    expect(getRenderedKeywords()).toEqual(['amphora', 'apprentice', 'baker', 'Daedalus', 'workshop']);
+  });
+
+  it('DiscoveryPage_dynamicMuseumListBeyondFive_rendersSelectsAndResetsAllReturnedMuseums', async () => {
+    // Arrange: 7 museums returned dynamically from backend (no hardcoded 5-museum fallback)
+    const sevenMuseums = [
+      ...MOCK_MUSEUMS,
+      {
+        id: 'aic',
+        name: 'Art Institute of Chicago',
+        present_location: 'The Art Institute of Chicago, Chicago',
+        description: 'AIC Public API',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'vam',
+        name: 'Victoria and Albert Museum',
+        present_location: 'Victoria and Albert Museum, London',
+        description: 'V&A Collection API',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'bm',
+        name: 'The British Museum',
+        present_location: 'The British Museum, London',
+        description: 'British Museum Wikidata',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'mann',
+        name: 'Museo Archeologico Nazionale di Napoli',
+        present_location: 'Naples, Italy',
+        description: 'Pompeii & Herculaneum collections',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+      {
+        id: 'vatican',
+        name: 'Vatican Museums',
+        present_location: 'Vatican City',
+        description: 'Roman & Early Christian craft depictions',
+        default_keywords: ['craftsman'],
+        default_date_start: 0,
+        default_date_end: 899,
+        default_limit: 10,
+      },
+    ];
+
+    api.get.mockImplementation((url) => {
+      if (url === '/admin/discovery/museums') {
+        return Promise.resolve({ data: sevenMuseums });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    // Assert Normal: All 7 museums render dynamically and are checked by default
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Museo Archeologico Nazionale di Napoli/i)).toBeInTheDocument();
+    });
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).toBeChecked();
+    }
+
+    // Act Edge: Deselect all then click Reset Defaults -> restores all 7 dynamic IDs
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).not.toBeChecked();
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+    for (const museum of sevenMuseums) {
+      expect(screen.getByRole('checkbox', { name: new RegExp(museum.name, 'i') })).toBeChecked();
+    }
+  });
+
+  it('normal_selectsLocationPresetSendsLocationInPayloadAndFiltersResultsClientSide', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({ data: MOCK_MUSEUMS });
+    api.post.mockImplementation((url) => {
+      if (url === '/admin/discovery/search') {
+        return Promise.resolve({
+          data: {
+            candidates: [
+              {
+                museum_id: 'met',
+                museum_name: 'The Metropolitan Museum of Art',
+                source_record_id: '3001',
+                object_type: 'Roman Potter Lamp',
+                present_location: 'The Metropolitan Museum of Art, New York',
+                findspot: 'Rome, Italy',
+                date_display: '2nd century CE',
+                date_start: 100,
+                date_end: 199,
+                images: [{ file_url: 'https://images.metmuseum.org/CRDImages/md/original/rome.jpg', image_sequence: 1 }],
+                filled_fields_count: 8,
+              },
+              {
+                museum_id: 'cma',
+                museum_name: 'Cleveland Museum of Art',
+                source_record_id: '3002',
+                object_type: 'Fayum Glass Flask',
+                present_location: 'The Cleveland Museum of Art, Cleveland',
+                findspot: 'Fayum, Egypt',
+                date_display: '3rd century CE',
+                date_start: 200,
+                date_end: 299,
+                images: [{ file_url: 'https://openaccess-cdn.clevelandart.org/egypt.jpg', image_sequence: 1 }],
+                filled_fields_count: 8,
+              },
+            ],
+            total_new: 2,
+            total_duplicates_skipped: 0,
+            museum_reports: [],
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
+    });
+
+    // Act 1: Click Egypt region preset -> populates input & updates aria-pressed
+    const egyptBtn = screen.getByRole('button', { name: /Egypt/i });
+    fireEvent.click(egyptBtn);
+    expect(egyptBtn).toHaveAttribute('aria-pressed', 'true');
+    const locInput = screen.getByLabelText('Location / Region');
+    expect(locInput).toHaveValue('Egypt');
+
+    // Act 2: Override with custom location and submit search
+    fireEvent.change(locInput, { target: { value: '  Rome  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+
+    expect(await screen.findByText('Roman Potter Lamp')).toBeInTheDocument();
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith(
+      '/admin/discovery/search',
+      expect.objectContaining({ location: 'Rome' }),
+      expect.any(Object)
+    );
+
+    // Act 3: Post-search location filter narrows results and Clear restores them
+    const resultsLocInput = screen.getByLabelText('Filter discovered results by location');
+    fireEvent.change(resultsLocInput, { target: { value: 'Egypt' } });
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+    expect(screen.queryByText('Roman Potter Lamp')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear results location filter' }));
+    expect(screen.getByText('Roman Potter Lamp')).toBeInTheDocument();
+    expect(screen.getByText('Fayum Glass Flask')).toBeInTheDocument();
+
+    // Act 4: Reset Defaults clears pre-search location filter
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+    expect(locInput).toHaveValue('');
+    expect(screen.getByRole('button', { name: /All Locations/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('edge_and_extraordinary_handlesWhitespaceLocationNullFieldsAndEmptyResultFilterState', async () => {
+    // Arrange
+    api.get.mockResolvedValueOnce({ data: MOCK_MUSEUMS });
+    api.post.mockResolvedValueOnce({
+      data: {
+        candidates: [
+          {
+            museum_id: 'met',
+            museum_name: 'The Metropolitan Museum of Art',
+            source_record_id: '4001',
+            object_type: 'Unprovenanced Vessel',
+            date_display: '1st century CE',
+            date_start: 1,
+            date_end: 99,
+            images: [],
+            filled_fields_count: 4,
+          },
+        ],
+        total_new: 1,
+        total_duplicates_skipped: 0,
+        museum_reports: [],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DiscoveryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cleveland Museum of Art')).toBeInTheDocument();
+    });
+
+    // Edge: Whitespace-only location sends location: null
+    const locInput = screen.getByLabelText('Location / Region');
+    fireEvent.change(locInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Discover New Artifacts/i }));
+
+    expect(await screen.findByText('Unprovenanced Vessel')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith(
+      '/admin/discovery/search',
+      expect.objectContaining({ location: null }),
+      expect.any(Object)
+    );
+
+    // Extraordinary: Candidate without findspot/production_location/present_location yields empty state without crash
+    fireEvent.change(screen.getByLabelText('Filter discovered results by location'), {
+      target: { value: 'Pompeii' },
+    });
+    expect(screen.getByText(/No discovered candidates matched location/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Location Filter' }));
+    expect(screen.getByText('Unprovenanced Vessel')).toBeInTheDocument();
   });
 });

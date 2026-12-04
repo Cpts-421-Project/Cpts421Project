@@ -80,14 +80,14 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
     );
 
     return (
-        <aside className="w-64 bg-gray-50 border-r border-gray-200 p-4 overflow-y-auto h-full hidden md:block">
+        <aside className="w-64 shrink-0 bg-gray-50 border-r border-gray-200 p-4 overflow-y-auto h-full hidden md:block">
             <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Filters</h2>
                 {hasActiveFilters && (
                     <button
                         type="button"
                         onClick={handleClearAll}
-                        className="text-xs font-medium text-blue-600 hover:text-blue-800 transition-colors"
+                        className="px-2 py-1 rounded-md text-xs font-medium text-blue-700 hover:text-blue-900 hover:bg-blue-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                     >
                         Clear All
                     </button>
@@ -119,7 +119,7 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                                     mapClusterLabel: '',
                                 })
                             }
-                            className="text-xs font-medium text-emerald-800 hover:text-emerald-950 underline"
+                            className="px-1.5 py-0.5 rounded text-xs font-medium text-emerald-800 hover:text-emerald-950 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                         >
                             Clear
                         </button>
@@ -127,14 +127,14 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                     {inRouter ? (
                         <Link
                             to="/map"
-                            className="inline-block text-xs font-medium text-emerald-700 hover:text-emerald-900 underline"
+                            className="inline-block text-xs font-medium text-emerald-700 hover:text-emerald-900 underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                         >
                             Back to Map
                         </Link>
                     ) : (
                         <a
                             href="/map"
-                            className="inline-block text-xs font-medium text-emerald-700 hover:text-emerald-900 underline"
+                            className="inline-block text-xs font-medium text-emerald-700 hover:text-emerald-900 underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                         >
                             Back to Map
                         </a>
@@ -154,7 +154,7 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                                 setLocalEndDate('');
                                 onFilterChange({ ...filters, startDate: null, endDate: null });
                             }}
-                            className="text-xs text-gray-500 hover:text-gray-700"
+                            className="px-1.5 py-0.5 rounded text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         >
                             Reset
                         </button>
@@ -165,13 +165,16 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                     type="button"
                     onClick={handleToggleFocusPeriod}
                     aria-pressed={isFocusPeriodActive}
-                    className={`mb-2 w-full px-2.5 py-1.5 text-xs font-medium rounded border transition-colors text-left ${
+                    className={`mb-2 w-full px-3 py-2 text-xs rounded-lg border transition-colors text-left inline-flex items-center gap-2 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                         isFocusPeriodActive
-                            ? 'bg-blue-50 border-blue-400 text-blue-800'
-                            : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-100'
+                            ? 'bg-blue-50 border-blue-500 text-blue-800 font-semibold shadow-2xs'
+                            : 'bg-white border-gray-300 text-gray-700 font-medium hover:bg-gray-50 hover:border-gray-400'
                     }`}
                 >
-                    {isFocusPeriodActive ? '✓ 0–899 CE Focus Active' : 'Filter to 0–899 CE Focus'}
+                    <span aria-hidden="true" className="w-3.5 text-center">
+                        {isFocusPeriodActive ? '✓' : '○'}
+                    </span>
+                    <span>{isFocusPeriodActive ? '0–899 CE Focus Active' : 'Filter to 0–899 CE Focus'}</span>
                 </button>
 
                 <div className="flex flex-col gap-2">
@@ -181,7 +184,7 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                         placeholder="Start Year (e.g. 0)"
                         value={localStartDate}
                         onChange={(e) => handleDateChange('startDate', e.target.value)}
-                        className="p-2 border border-gray-300 rounded text-sm w-full focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 w-full shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                     />
                     <input
                         type="number"
@@ -189,7 +192,7 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                         placeholder="End Year (e.g. 899)"
                         value={localEndDate}
                         onChange={(e) => handleDateChange('endDate', e.target.value)}
-                        className="p-2 border border-gray-300 rounded text-sm w-full focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 w-full shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                     />
                 </div>
                 <p className="text-[11px] text-gray-500 mt-1">
@@ -200,14 +203,14 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
             {/* Tags Section */}
             <div>
                 <div className="flex justify-between items-center mb-2">
-                    <h3 className="text-sm font-medium text-gray-700">
+                    <h3 className="text-sm font-medium text-gray-700 tabular-nums">
                         Tags {filters.selectedTags?.length > 0 && `(${filters.selectedTags.length})`}
                     </h3>
                     {filters.selectedTags?.length > 0 && (
                         <button
                             type="button"
                             onClick={() => onFilterChange({ ...filters, selectedTags: [] })}
-                            className="text-xs text-gray-500 hover:text-gray-700"
+                            className="px-1.5 py-0.5 rounded text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         >
                             Clear
                         </button>
@@ -217,28 +220,32 @@ const FilterSidebar = ({ filters, onFilterChange }) => {
                 {tags.length > 6 && (
                     <input
                         type="text"
+                        aria-label="Filter tags"
                         placeholder="Filter tags..."
                         value={tagSearch}
                         onChange={(e) => setTagSearch(e.target.value)}
-                        className="mb-2 p-1.5 text-xs border border-gray-200 rounded w-full focus:outline-none focus:ring-1 focus:ring-blue-400"
+                        className="mb-2 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg w-full text-gray-900 shadow-2xs placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                     />
                 )}
 
                 {tagsLoading ? (
                     <p className="text-sm text-gray-500">Loading tags...</p>
                 ) : tagsError ? (
-                    <p className="text-sm text-red-500">Error loading tags.</p>
+                    <p role="alert" className="text-sm text-red-600">Error loading tags.</p>
                 ) : (
-                    <div className="space-y-1 max-h-80 overflow-y-auto">
+                    <div className="space-y-1 max-h-80 overflow-y-auto pr-0.5">
                         {filteredTags.map((tag) => (
-                            <label key={tag} className="flex items-center space-x-2 cursor-pointer hover:bg-gray-100 p-1 rounded">
+                            <label
+                                key={tag}
+                                className="flex items-center gap-2.5 cursor-pointer px-2 py-1.5 rounded-md border border-transparent hover:bg-gray-100 has-[:checked]:bg-blue-50 has-[:checked]:border-blue-200 has-[:checked]:text-blue-900 has-[:checked]:font-medium transition-colors"
+                            >
                                 <input
                                     type="checkbox"
                                     checked={(filters.selectedTags || []).includes(tag)}
                                     onChange={() => handleTagChange(tag)}
-                                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    className="h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                 />
-                                <span className="text-sm text-gray-700 truncate">{tag}</span>
+                                <span className="text-sm truncate">{tag}</span>
                             </label>
                         ))}
                         {filteredTags.length === 0 && (

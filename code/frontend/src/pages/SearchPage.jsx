@@ -124,10 +124,10 @@ const SearchPage = () => {
     );
 
     return (
-        <div className="flex flex-1 overflow-hidden h-full">
+        <div className="flex flex-1 min-h-0 overflow-hidden h-full">
             <FilterSidebar filters={filters} onFilterChange={setFilters} />
 
-            <main className="flex-1 overflow-y-auto bg-gray-50 p-6">
+            <main className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-6">
                 <div className="max-w-7xl mx-auto space-y-6">
                     {statusNotice && (
                         <div
@@ -140,7 +140,7 @@ const SearchPage = () => {
                                 type="button"
                                 onClick={() => setStatusNotice('')}
                                 aria-label="Dismiss notification"
-                                className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 underline"
+                                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-800 hover:text-emerald-950 hover:bg-emerald-100 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                             >
                                 Dismiss
                             </button>
@@ -148,39 +148,43 @@ const SearchPage = () => {
                     )}
 
                     {/* Search Input Bar */}
-                    <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
-                        <div className="w-full md:w-2/3 relative">
-                            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                <svg className="h-5 w-5 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
-                                    <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
-                                </svg>
-                            </div>
-                            <input
-                                type="text"
-                                placeholder="Search by name, description, collection, material, findspot, or tag..."
-                                className="w-full pl-10 pr-10 py-2.5 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-gray-900 text-sm"
-                                onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
-                                value={filters.search}
-                            />
-                            {filters.search && (
-                                <button
-                                    type="button"
-                                    onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}
-                                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
-                                    title="Clear search"
-                                >
-                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                    <search>
+                        <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+                            <div className="w-full md:w-2/3 relative">
+                                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <svg aria-hidden="true" className="h-5 w-5 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
                                     </svg>
-                                </button>
-                            )}
+                                </div>
+                                <input
+                                    type="text"
+                                    aria-label="Search artifacts"
+                                    placeholder="Search by name, description, collection, material, findspot, or tag..."
+                                    className="w-full pl-10 pr-10 py-2.5 border border-gray-300 rounded-lg shadow-2xs bg-white text-gray-900 text-sm placeholder:text-gray-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
+                                    onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
+                                    value={filters.search}
+                                />
+                                {filters.search && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}
+                                        aria-label="Clear search text"
+                                        className="absolute inset-y-0 right-1.5 my-auto inline-flex items-center justify-center min-w-6 min-h-6 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+                                        title="Clear search"
+                                    >
+                                        <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                        </svg>
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    </search>
 
                     {/* Active Filter Pills Bar */}
                     {hasActiveFilters && (
                         <div className="flex flex-wrap items-center gap-2 pt-1 pb-2">
-                            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Active:</span>
+                            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Active:</span>
 
                             {filters.search && (
                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 border border-blue-200">
@@ -189,7 +193,7 @@ const SearchPage = () => {
                                         type="button"
                                         aria-label="Remove search filter"
                                         onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}
-                                        className="hover:text-blue-900 focus:outline-none"
+                                        className="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 rounded-full hover:bg-black/5 hover:text-blue-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
                                     >
                                         &times;
                                     </button>
@@ -204,7 +208,7 @@ const SearchPage = () => {
                                         type="button"
                                         aria-label="Remove map cluster filter"
                                         onClick={handleClearMapSelection}
-                                        className="hover:text-emerald-950 focus:outline-none"
+                                        className="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 rounded-full hover:bg-black/5 hover:text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
                                     >
                                         &times;
                                     </button>
@@ -221,7 +225,7 @@ const SearchPage = () => {
                                         type="button"
                                         aria-label={`Remove tag ${tag} filter`}
                                         onClick={() => handleRemoveTag(tag)}
-                                        className="hover:text-indigo-900 focus:outline-none"
+                                        className="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 rounded-full hover:bg-black/5 hover:text-indigo-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
                                     >
                                         &times;
                                     </button>
@@ -235,7 +239,7 @@ const SearchPage = () => {
                                         type="button"
                                         aria-label="Remove year range filter"
                                         onClick={() => setFilters((prev) => ({ ...prev, startDate: null, endDate: null }))}
-                                        className="hover:text-amber-900 focus:outline-none"
+                                        className="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 rounded-full hover:bg-black/5 hover:text-amber-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
                                     >
                                         &times;
                                     </button>
@@ -245,7 +249,7 @@ const SearchPage = () => {
                             <button
                                 type="button"
                                 onClick={handleClearAll}
-                                className="text-xs text-red-600 hover:text-red-800 font-medium ml-2 underline"
+                                className="px-2 py-1 rounded-lg text-xs text-red-700 hover:text-red-900 hover:bg-red-50 font-medium ml-1 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                             >
                                 Reset all
                             </button>
@@ -256,7 +260,7 @@ const SearchPage = () => {
                     <section>
                         <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                             <div className="flex items-center gap-3">
-                                <h2 className="text-lg font-semibold text-gray-800">
+                                <h2 className="text-lg font-semibold text-gray-800 tabular-nums">
                                     Search Results ({artifacts ? artifacts.length : 0})
                                 </h2>
                                 {loading && (
@@ -276,21 +280,21 @@ const SearchPage = () => {
                                     aria-label="Sort by"
                                     value={`${filters.sortBy || 'title'}:${filters.sortOrder || 'asc'}`}
                                     onChange={handleSortChange}
-                                    className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg text-gray-900 shadow-2xs focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-blue-600"
                                 >
                                     <option value="title:asc">Title (A–Z)</option>
                                     <option value="title:desc">Title (Z–A)</option>
                                     <option value="date:asc">Date (Earliest First)</option>
                                     <option value="date:desc">Date (Latest First)</option>
                                     <option value="location:asc">Geographic Location (A–Z)</option>
-                                    <option value="material:asc">Medium / Material (A–Z)</option>
+                                    <option value="material:asc">Material (A–Z)</option>
                                 </select>
                             </div>
                         </div>
 
                         {!loading && !error && (!artifacts || artifacts.length === 0) ? (
-                            <div className="bg-white rounded-lg border border-gray-200 p-12 text-center space-y-4">
-                                <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-12 text-center space-y-4">
+                                <svg aria-hidden="true" className="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                 </svg>
                                 <h3 className="text-lg font-medium text-gray-900">No artifacts found</h3>
@@ -301,7 +305,7 @@ const SearchPage = () => {
                                     <button
                                         type="button"
                                         onClick={handleClearAll}
-                                        className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm"
+                                        className="inline-flex items-center px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm transition active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                                     >
                                         Clear all filters
                                     </button>

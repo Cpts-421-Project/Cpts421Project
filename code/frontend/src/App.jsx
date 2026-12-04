@@ -8,7 +8,9 @@ import LoginPage from './pages/LoginPage';
 import EditObjectPage from './pages/EditObjectPage';
 import ReviewPage from './pages/ReviewPage';
 import DiscoveryPage from './pages/DiscoveryPage';
+import AdminUsersPage from './pages/AdminUsersPage';
 import { AuthProvider } from './contexts/AuthContext';
+import BulkUploadPage from './pages/BulkUploadPage';
 
 function App() {
   return (
@@ -24,7 +26,9 @@ function App() {
             <Route path="/objects/:id/edit" element={<EditObjectPage />} />
             <Route path="/admin/discover" element={<DiscoveryPage />} />
             <Route path="/admin/review" element={<ReviewPage />} />
+            <Route path="/admin/users" element={<AdminUsersPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/objects/bulk-upload" element={<BulkUploadPage />} />
           </Route>
         </Routes>
       </AuthProvider>

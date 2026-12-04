@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:changed": "vitest run --changed --passWithNoTests",
     "test:watch": "vitest"
   },
   "dependencies": {
