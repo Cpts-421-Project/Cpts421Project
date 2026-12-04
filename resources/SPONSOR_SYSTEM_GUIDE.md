@@ -25,7 +25,7 @@ flowchart TD
         Bucket["Storage Bucket (Private Vault for Artifact Photographs)"]
     end
 
-    Email["Email Service (Resend or SMTP for Password Reset Emails)"]
+    Email["Resend (Password Reset Email Service)"]
     Museums["12 External Museum and Epigraphic Collections (Met, British Museum, Louvre, Vatican, etc.)"]
 
     Visitors -->|"Visits website"| Frontend
@@ -47,7 +47,7 @@ flowchart TD
 | **Catalog Ledger ("PostgreSQL Database")** | **Railway** | Stores all structured artifact information (titles, dates, materials, dimensions, inscriptions, map coordinates, citations, tags), review statuses, rejection history, and staff user accounts. | Managed through the website's Admin screens; Railway Owner (backups/billing) |
 | **Photo Vault ("Storage Bucket")** | **Railway Storage Bucket (S3-compatible)** | Stores the actual image files (`.jpg`, `.png`, `.webp`, `.gif`) in a private vault. Visitors never access this vault directly—the website delivers images safely through `/api/images/...`. | Managed automatically when uploading or approving artifacts; Railway Owner (billing) |
 | **Master Blueprints ("Code Repository")** | **GitHub** (`Cpts-421-Project/Cpts421Project`) | Stores the website code, automated safety checks, and the baseline starter catalog (61 pre-verified artifacts and images). Whenever approved updates land on the `main` branch, Railway rebuilds the live site automatically. | Sponsor / Department IT as GitHub Organization or Repo Owner |
-| **Password Reset Mailer** | **Resend** or **University/Department SMTP** | Sends one-time "reset your password" emails when an admin clicks *Forgot password?* on the login screen. | Sponsor / Department IT (API key or email server settings) |
+| **Password Reset Mailer** | **Resend** (`resend.com`) | Sends one-time "reset your password" emails when an admin clicks *Forgot password?* on the login screen. | Sponsor / Department IT (Resend account & API key) |
 | **12 External Museum Sources** | **Third-Party Public APIs** | Live open-access museum and scholarly databases that the **Discover Artifacts** screen searches on demand (no paid keys required). | Built into the site; controlled by Admin users |
 
 > **Important Note on Local Copies:** Developers may run a temporary copy on their own computers using Docker (which swaps the cloud vault for a local storage tool called MinIO). Those local copies are completely separate and never affect your live database or photos.
@@ -137,7 +137,7 @@ Verify that you (or WSU IT acting on your behalf) have **Owner / Admin** access 
 
 1. **GitHub (`Cpts-421-Project/Cpts421Project`):** Holds all source code and the baseline 61-artifact starter dataset. Confirm you are listed as an Owner/Maintainer on the repository or organization.
 2. **Railway Project:** Holds all four running cloud components (**Frontend**, **Backend**, **PostgreSQL Database**, and **Storage Bucket**) and handles monthly hosting billing. Confirm your account is added as a Project/Workspace Admin and billing is tied to a university or sponsor payment method.
-3. **Email Service Account (Resend or University SMTP):** Sends password-reset emails. Confirm you know which provider is connected and have access to its API key or mailbox credentials.
+3. **Resend Account (`resend.com`):** Handles sending password-reset emails. Confirm you (or WSU IT) have owner access to the Resend account, the verified sending domain/address, and the API key.
 4. **Custom Domain Registrar (Optional, if using a `.edu` or custom URL):** If the site uses a custom web address (like `artifacts.wsu.edu`) instead of the default `.up.railway.app` address, ensure the domain's DNS record points to the Railway **Frontend** service and is renewed under department control.
 
 ### How Software Updates Work
@@ -159,7 +159,7 @@ Inside Railway's **Variables** tab for the Backend service, configuration secret
 | `MINIO_*` / `AWS_*` / `ENDPOINT` / `BUCKET` | Connects the Backend to the Storage Bucket photo vault. | Automatically linked in Railway; only changes if moving to a new photo bucket. |
 | `JWT_SECRET_KEY` | Secret cryptographic key used to sign admin login cookies. | Rotate only if compromised (doing so logs all admins out immediately). |
 | `PUBLIC_APP_URL` | The exact `https://...` web address of your live site, used to build password-reset links safely. | **Must be updated** if you move the site to a new custom domain (e.g., `https://artifacts.yourdept.edu`). |
-| `RESEND_API_KEY` *(or `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`)* | Credentials for sending password-reset emails. | Update if your email provider key expires or if switching to a university mail server. |
+| `RESEND_API_KEY` & `SMTP_FROM_EMAIL` | Connects the Backend to **Resend** (`RESEND_API_KEY`) and sets the verified "From" sender address (`SMTP_FROM_EMAIL`) for password-reset emails. | Update in Railway if you rotate your Resend API key or change the verified sender address in Resend. |
 | `ALLOWED_ORIGINS` | List of approved web addresses allowed to talk to the Backend. | Update if adding a new custom domain alongside the Railway URL. |
 | `ADMIN_HALLIE_PASSWORD` / `ADMIN_ASAF_PASSWORD` / `ADMIN_KEAGEN_PASSWORD` | Optional initial passwords used only when seeding a brand-new empty database. | Only needed when setting up a fresh database from scratch (once accounts exist, manage passwords inside the website). |
 
@@ -187,7 +187,7 @@ Several protective systems work silently in the background so you do not have to
 | Situation | What to Check First | What to Do |
 | :--- | :--- | :--- |
 | **"I forgot my admin password."** | On the **Admin Login** page, click the password reset option and enter your username or email. | Check your inbox (and spam folder) for a reset link; it expires in **15 minutes**. |
-| **"No password reset email arrived."** | Check spam/junk first. If nothing arrives within 2 minutes, the cloud mailer (`RESEND_API_KEY` or `SMTP_*`) or `PUBLIC_APP_URL` in Railway may not be configured. | Have another **Super Admin** log in and verify or recreate access, or check the email variables in Railway's Backend **Variables** tab. |
+| **"No password reset email arrived."** | Check spam/junk first. If nothing arrives within 2 minutes, check that `RESEND_API_KEY`, `SMTP_FROM_EMAIL`, and `PUBLIC_APP_URL` are set properly in Railway (and that the sender domain/address is verified in Resend). | Have another **Super Admin** log in and verify or recreate access, or check the Resend dashboard and Railway Backend **Variables** tab. |
 | **"The website won't load at all."** | Check Railway's project dashboard for both the **Frontend** and **Backend** services, plus billing status. | If a service crashed or paused due to billing/limits, check the **Deployments / Logs** tab in Railway or restart the Backend/Frontend service. |
 | **"An artifact shows a placeholder image instead of a photo."** | Newly imported or pending items may still be pulling images, or an external museum changed its link. | If the item is in the **Review Queue**, click **Retry Image Fetch**. Otherwise, open the artifact, click **Edit**, and upload a saved photo directly. |
 | **"One of the 12 museums returned an error during Discovery."** | External museum websites occasionally go down for maintenance or slow down under heavy traffic. | Wait a few minutes and search that museum individually, or uncheck that museum and search the other 11 sources in the meantime. |
@@ -201,7 +201,7 @@ Several protective systems work silently in the background so you do not have to
 When a new student team, contractor, or research developer joins to build new features, you do **not** have to hand over your keys to the kingdom. Follow these five steps so the new team can work productively from Day 1 while your live catalog stays protected.
 
 ### Step 1 — Prepare Before Day 1
-- **Confirm you own the core accounts:** Make sure you (or WSU IT) hold **Owner** access on GitHub, Railway, and your Email provider (Section 3) before inviting anyone new.
+- **Confirm you own the core accounts:** Make sure you (or WSU IT) hold **Owner** access on GitHub, Railway, and **Resend** (Section 3) before inviting anyone new.
 - **Take a fresh backup:** Confirm Railway has a recent automatic backup or snapshot of the **PostgreSQL Database** before a new team starts making changes.
 
 ### Step 2 — Grant Only the Access Each Role Needs
@@ -211,7 +211,7 @@ When a new student team, contractor, or research developer joins to build new fe
 | **GitHub (`Cpts-421-Project/Cpts421Project`)** | Invite the new developers as **Collaborators (Write access)** so they can work on branches and open Pull Requests. | Keep **Owner / Admin** settings (deleting the repo, bypassing Pull Request rules on `main`) with you / WSU IT. |
 | **Live Website (`Manage Admins`)** | Only create **Admin** accounts for new developers if they genuinely need to test curatorial screens—most coding work does not require live site admin access. | Keep **Super Admin** restricted to you and your trusted lead maintainer. |
 | **Railway Cloud Project** | Keep access off by default during early development. Only grant non-owner access to a team lead if they need to inspect live logs or set up a separate staging preview. | Keep **Owner & Billing** strictly with you or WSU IT. |
-| **Production Passwords & Keys** | **Do not email or Slack production secrets** (`JWT_SECRET_KEY`, email API keys, database passwords). | Developers run a completely separate local sandbox on their own computers using Docker (`deployment/docker-compose.yml`). |
+| **Production Passwords & Keys** | **Do not email or Slack production secrets** (`JWT_SECRET_KEY`, `RESEND_API_KEY`, database passwords). | Developers run a completely separate local sandbox on their own computers using Docker (`deployment/docker-compose.yml`). |
 
 ### Step 3 — Point the New Team to the Built-In "Day-1 Starter Pack"
 
@@ -239,5 +239,5 @@ Once a team finishes their term (or if any contributor leaves):
 1. **GitHub:** Remove outgoing developers as collaborators (or change them to read-only if the repo is public/archived).
 2. **Website (`Manage Admins`):** Delete any temporary **Admin** accounts created for the outgoing students.
 3. **Railway:** Remove outgoing members from the Railway project if they were granted access.
-4. **Rotate shared secrets (if applicable):** If outgoing members ever viewed Railway production **Variables**, ask your incoming lead or WSU IT to generate a new `JWT_SECRET_KEY` (which cleanly signs out old sessions) and rotate the email provider key (`RESEND_API_KEY` or SMTP password).
+4. **Rotate shared secrets (if applicable):** If outgoing members ever viewed Railway production **Variables**, ask your incoming lead or WSU IT to generate a new `JWT_SECRET_KEY` (which cleanly signs out old sessions) and rotate the Resend API key (`RESEND_API_KEY`).
 
