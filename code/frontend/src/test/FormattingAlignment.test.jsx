@@ -602,7 +602,7 @@ describe('LandingPage Creators Section', () => {
     // Assert
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
     expect(screen.getByRole('heading', { name: 'Creators', level: 2 })).toBeInTheDocument();
-    const creatorsList = screen.getByRole('list');
+    const creatorsList = screen.getByRole('list', { name: 'Creators' });
     expect(creatorsList).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Asaf Kedar', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Keagen Chapman', level: 3 })).toBeInTheDocument();
@@ -642,5 +642,122 @@ describe('LandingPage Creators Section', () => {
     const main = screen.getByRole('main');
     expect(main).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
     expect(main).not.toHaveClass('flex-col');
+  });
+
+  it('LandingPage_contributorDisclosures_normal_startClosedAndRevealHighLevelContributionsOnClick', async () => {
+    // Arrange
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
+
+    const asafSummary = screen.getByText((_, el) => el?.tagName === 'SUMMARY' && el.textContent === 'Contributions for Asaf Kedar');
+    const keagenSummary = screen.getByText((_, el) => el?.tagName === 'SUMMARY' && el.textContent === 'Contributions for Keagen Chapman');
+    const hallieSummary = screen.getByText((_, el) => el?.tagName === 'SUMMARY' && el.textContent === 'Contributions for Dr. Hallie Meredith');
+
+    const asafDetails = asafSummary.closest('details');
+    const keagenDetails = keagenSummary.closest('details');
+    const hallieDetails = hallieSummary.closest('details');
+
+    expect(asafDetails).not.toHaveAttribute('open');
+    expect(keagenDetails).not.toHaveAttribute('open');
+    expect(hallieDetails).not.toHaveAttribute('open');
+
+    for (const summary of [asafSummary, keagenSummary, hallieSummary]) {
+      const arrow = summary.querySelector('svg');
+      expect(arrow).not.toBeNull();
+      expect(arrow).toHaveAttribute('aria-hidden', 'true');
+    }
+
+    // Act
+    fireEvent.click(asafSummary);
+    fireEvent.click(keagenSummary);
+
+    // Assert
+    expect(asafDetails).toHaveAttribute('open');
+    expect(keagenDetails).toHaveAttribute('open');
+    expect(hallieDetails).not.toHaveAttribute('open');
+
+    const asafItems = within(within(asafDetails).getByRole('list')).getAllByRole('listitem');
+    expect(asafItems).toHaveLength(4);
+    expect(within(asafDetails).getByText(/Full-stack architecture/i)).toBeVisible();
+    expect(within(asafDetails).getByText(/Public gallery, search/i)).toBeVisible();
+    expect(within(asafDetails).getByText(/Museum discovery, artifact review/i)).toBeVisible();
+    expect(within(asafDetails).getByText(/Security hardening/i)).toBeVisible();
+    expect(within(asafDetails).queryByText(/bulk/i)).not.toBeInTheDocument();
+
+    const keagenItems = within(within(keagenDetails).getByRole('list')).getAllByRole('listitem');
+    expect(keagenItems).toHaveLength(2);
+    expect(within(keagenDetails).getByText(/Bulk artifact upload workflow/i)).toBeVisible();
+    expect(within(keagenDetails).getByText(/Excel spreadsheet import/i)).toBeVisible();
+  });
+
+  it('LandingPage_contributorDisclosures_edge_toggleIndependentlyWithoutHeadingsInSummary', async () => {
+    // Arrange
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
+
+    const summaries = document.querySelectorAll('.contributor-details > summary');
+    expect(summaries).toHaveLength(3);
+    for (const summary of summaries) {
+      expect(summary.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
+      expect(summary.closest('details')).not.toHaveAttribute('name');
+    }
+
+    const keagenSummary = screen.getByText((_, el) => el?.tagName === 'SUMMARY' && el.textContent === 'Contributions for Keagen Chapman');
+    const asafSummary = screen.getByText((_, el) => el?.tagName === 'SUMMARY' && el.textContent === 'Contributions for Asaf Kedar');
+    const keagenDetails = keagenSummary.closest('details');
+    const asafDetails = asafSummary.closest('details');
+
+    // Act: Open and close Keagen without affecting Asaf
+    fireEvent.click(keagenSummary);
+    expect(keagenDetails).toHaveAttribute('open');
+    expect(asafDetails).not.toHaveAttribute('open');
+
+    fireEvent.click(keagenSummary);
+
+    // Assert
+    expect(keagenDetails).not.toHaveAttribute('open');
+    expect(asafDetails).not.toHaveAttribute('open');
+  });
+
+  it('LandingPage_contributorDisclosures_extraordinary_openingAllThreePreservesCreatorsListAndShowsAllItems', async () => {
+    // Arrange
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/objects/summary'));
+
+    const summaries = Array.from(document.querySelectorAll('.contributor-details > summary'));
+
+    // Act: Open all three disclosures simultaneously
+    for (const summary of summaries) {
+      fireEvent.click(summary);
+    }
+
+    // Assert: Outer Creators list keeps unique accessible name and all 3 contribution lists render visibly (4 + 2 + 2)
+    expect(screen.getByRole('list', { name: 'Creators' })).toBeInTheDocument();
+    for (const summary of summaries) {
+      const details = summary.closest('details');
+      expect(details).toHaveAttribute('open');
+      expect(within(details).getByRole('list')).toBeVisible();
+    }
+    const asafDetails = summaries[0].closest('details');
+    const keagenDetails = summaries[1].closest('details');
+    const hallieDetails = summaries[2].closest('details');
+    expect(within(within(asafDetails).getByRole('list')).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(within(keagenDetails).getByRole('list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(within(hallieDetails).getByRole('list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(asafDetails).getByText(/Full-stack architecture/i)).toBeVisible();
+    expect(within(keagenDetails).getByText(/Bulk artifact upload workflow/i)).toBeVisible();
+    expect(within(hallieDetails).getByText(/Project sponsorship & research vision/i)).toBeVisible();
   });
 });
