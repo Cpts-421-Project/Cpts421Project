@@ -5,8 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import ImageLightbox from '../components/ImageLightbox';
 import ReviewShortcutKey from '../components/ReviewShortcutKey';
 
-const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk)/i;
-const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A )/i;
+const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk|britishmuseum\.org|wikidata\.org|museoarcheologiconapoli\.it|museivaticani\.va|louvre\.fr|ashmolean\.org|museicapitolini\.org|edh\.ub\.uni-heidelberg\.de|edh-www\.adw\.uni-heidelberg\.de|arachne\.dainst\.org)/i;
+const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A |BM |MANN |VAT |LOUVRE |ASH |CAP |EDH |Arachne )/i;
 
 const hasMuseumProvenance = (obj) => {
     if (!obj) return false;

@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../code/backend/src/schema.sql:/docker-entrypoint-initdb.d/01_init.sql
-      - ../data/reduced_dataset/filtered_small.sql:/docker-entrypoint-initdb.d/02_seeds.sql
+      - ../code/backend/data/filtered_small.sql:/docker-entrypoint-initdb.d/02_seeds.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -80,7 +80,7 @@ services:
       minio:
         condition: service_healthy
     volumes:
-      - ../data/reduced_dataset/images:/images
+      - ../code/backend/data/images:/images
     entrypoint: >
       /bin/sh -c " /usr/bin/mc alias set myminio http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD}; /usr/bin/mc mb myminio/${MINIO_BUCKET:-uploads}; /usr/bin/mc anonymous set public myminio/${MINIO_BUCKET:-uploads}; /usr/bin/mc cp --recursive /images/ myminio/${MINIO_BUCKET:-uploads}/; exit 0; "
 

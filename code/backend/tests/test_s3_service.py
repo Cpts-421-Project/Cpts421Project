@@ -15,6 +15,8 @@ from src.exceptions import StorageError, ValidationError
 from src.models import Base, Object, Image, Tag, Source
 from src.services.object_service import ObjectService
 from src.services.s3_service import (
+    IMAGE_ACCEPT_HEADER,
+    _fetch_validated_image_bytes,
     get_s3_client,
     is_bucket_url,
     normalize_bucket_url_to_proxy,
@@ -352,6 +354,26 @@ class TestS3ClientAndProxyNormalization:
         finally:
             s3_mod.s3_client = None
 
+    @patch("src.services.s3_service.boto3.client")
+    def test_getS3Client_configuresTimeoutsAndBoundedRetries(self, mock_boto_client):
+        # Arrange
+        import src.services.s3_service as s3_mod
+        s3_mod.s3_client = None
+        mock_boto_client.return_value = MagicMock()
+
+        try:
+            # Act
+            get_s3_client()
+
+            # Assert
+            _, kwargs = mock_boto_client.call_args
+            cfg = kwargs["config"]
+            assert cfg.connect_timeout == 5
+            assert cfg.read_timeout == 10
+            assert cfg.retries == {"max_attempts": 2, "mode": "standard"}
+        finally:
+            s3_mod.s3_client = None
+
     @patch("src.services.s3_service.get_s3_client")
     def test_uploadBytes_withHttpPublicUrl_alwaysReturnsProxyPath(self, mock_client_getter, monkeypatch):
         # Arrange
@@ -549,3 +571,91 @@ class TestListBucketKeysAndRailwayConfig:
         assert resolve_s3_addressing_style("https://t3.storageapi.dev", {"S3_ADDRESSING_STYLE": "path"}) == "path"
         assert resolve_storage_bucket({}) == "uploads"
         assert resolve_storage_region({}) == "auto"
+
+
+class TestImageDownloadResilience:
+    """Normal, Edge, and Extraordinary tests for museum CDN image downloads."""
+
+    def test_imageAcceptHeader_normal_excludesAvifAndPrefersSupportedFormats(self):
+        # Arrange & Act & Assert
+        assert "image/avif" not in IMAGE_ACCEPT_HEADER
+        assert "image/jpeg" in IMAGE_ACCEPT_HEADER
+        assert "image/png" in IMAGE_ACCEPT_HEADER
+        assert "image/webp" in IMAGE_ACCEPT_HEADER
+
+    @patch("src.services.s3_service.requests.get")
+    def test_fetchValidatedImageBytes_normalAicDomain_sendsAicUserAgentHeader(self, mock_get):
+        # Arrange
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        ok_resp.url = "https://www.artic.edu/iiif/2/abc/full/843,/0/default.jpg"
+        ok_resp.iter_content.return_value = [b"\xff\xd8\xff\xe0\x00\x10JFIF"]
+        mock_get.return_value = ok_resp
+
+        # Act
+        result = _fetch_validated_image_bytes("https://www.artic.edu/iiif/2/abc/full/843,/0/default.jpg")
+
+        # Assert
+        assert result is not None
+        _, ext, mime = result
+        assert ext == "jpg"
+        assert mime == "image/jpeg"
+        sent_headers = mock_get.call_args.kwargs["headers"]
+        assert "AIC-User-Agent" in sent_headers
+        assert sent_headers["Accept"] == IMAGE_ACCEPT_HEADER
+
+    @patch("src.services.s3_service.time.sleep")
+    @patch("src.services.s3_service.requests.get")
+    def test_fetchValidatedImageBytes_edge429RateLimit_retriesOnceAndSucceeds(self, mock_get, mock_sleep):
+        # Arrange
+        rate_resp = MagicMock()
+        rate_resp.status_code = 429
+        rate_resp.headers = {"Retry-After": "1.5"}
+
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        ok_resp.url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg"
+        ok_resp.iter_content.return_value = [b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"]
+
+        mock_get.side_effect = [rate_resp, ok_resp]
+
+        # Act
+        result = _fetch_validated_image_bytes("https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg")
+
+        # Assert
+        assert result is not None
+        assert result[0].startswith(b"\x89PNG")
+        assert mock_get.call_count == 2
+        mock_sleep.assert_called_once_with(1.5)
+        rate_resp.close.assert_called_once()
+        ok_resp.close.assert_called_once()
+
+    @patch("src.services.s3_service.upload_bytes_to_minio")
+    @patch("src.services.s3_service.requests.get")
+    def test_downloadAndStore_extraordinaryArachneOversized_retriesHeight1200AndCaches(self, mock_get, mock_upload):
+        # Arrange
+        oversized_resp = MagicMock()
+        oversized_resp.status_code = 200
+        oversized_resp.url = "https://arachne.dainst.org/data/image/12345"
+        oversized_resp.iter_content.return_value = [b"\xff\xd8\xff" + b"\x00" * (MAX_FILE_SIZE_BYTES + 1)]
+
+        resized_resp = MagicMock()
+        resized_resp.status_code = 200
+        resized_resp.url = "https://arachne.dainst.org/data/image/12345?height=1200"
+        resized_resp.iter_content.return_value = [b"\xff\xd8\xff\xe0\x00\x10JFIF"]
+
+        mock_get.side_effect = [oversized_resp, resized_resp]
+        mock_upload.return_value = "/api/images/arachne_12345.jpg"
+
+        # Act
+        result = download_and_store_image(
+            "https://arachne.dainst.org/data/image/12345",
+            object_identifier="12345",
+            prefix="arachne",
+        )
+
+        # Assert
+        assert result == "/api/images/arachne_12345.jpg"
+        assert mock_get.call_count == 2
+        assert mock_get.call_args_list[1].args[0] == "https://arachne.dainst.org/data/image/12345?height=1200"
+        mock_upload.assert_called_once()

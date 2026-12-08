@@ -604,4 +604,62 @@ describe('ReviewPage', () => {
     expect(screen.queryByRole('link', { name: /View Source Museum Record/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Additional Recorded Facts' })).not.toBeInTheDocument();
   });
+
+  it('normal_triggersAutoRecoveryAndRetryForExpandedMuseumSources', async () => {
+    // Arrange: Item from Arachne with missing image URL
+    api.get.mockResolvedValueOnce({
+      data: [
+        {
+          id: 701,
+          object_type: 'Arachne Potter Relief',
+          inventory_number: 'ARACHNE-701',
+          date_display: '2nd century CE',
+          date_start: 101,
+          date_end: 200,
+          external_url: 'https://arachne.dainst.org/entity/701',
+          images: [
+            {
+              id: 801,
+              image_type: 'Colour photo',
+              view_type: 'Front',
+              source_identifier: 'Arachne 701 / 9912',
+              file_url: '',
+            },
+          ],
+        },
+      ],
+    });
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 701,
+        object_type: 'Arachne Potter Relief',
+        inventory_number: 'ARACHNE-701',
+        date_display: '2nd century CE',
+        date_start: 101,
+        date_end: 200,
+        external_url: 'https://arachne.dainst.org/entity/701',
+        images: [
+          {
+            id: 801,
+            image_type: 'Colour photo',
+            view_type: 'Front',
+            source_identifier: 'Arachne 701 / 9912',
+            file_url: '/api/images/arachne_701.jpg',
+          },
+        ],
+      },
+    });
+
+    // Act
+    render(
+      <MemoryRouter>
+        <ReviewPage />
+      </MemoryRouter>
+    );
+
+    // Assert: auto-recovery fires for Arachne provenance and renders recovered image
+    const recoveredImg = await screen.findByAltText('Arachne Potter Relief - Front');
+    expect(recoveredImg).toHaveAttribute('src', '/api/images/arachne_701.jpg');
+    expect(api.post).toHaveBeenCalledWith('/objects/701/recover-images');
+  });
 });

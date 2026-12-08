@@ -26,5 +26,4 @@ export default defineConfig(({ mode }) => ({
     css: false,
     pool: 'forks',
   },
-  publicDir: '../resources'
 }))

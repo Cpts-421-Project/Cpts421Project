@@ -3180,3 +3180,87 @@ class TestLocationFiltering:
         # Assert
         assert res_ctrl.status_code == 422
         assert res_long.status_code == 422
+
+
+class TestMuseumImageLoadingAndRecoveryFixes:
+    """Tests covering external URL recovery caching, EDH HTTP upgrade, and BM URL preservation."""
+
+    @patch("src.services.museum_discovery_service.download_and_store_image")
+    def test_recoverObjectImages_normalExternalUrl_cachesIntoBucketInsteadOfNoOp(
+        self, mock_store, client
+    ):
+        # Arrange: object already has an un-cached external museum URL
+        _login_admin(client)
+        db = TestingSessionLocal()
+        try:
+            obj = Object(
+                object_type="Recovered Arachne Relief",
+                date_display="2nd century CE",
+                date_start=101,
+                date_end=200,
+                inventory_number="ARACHNE-999",
+                external_url="https://arachne.dainst.org/entity/999",
+                review_status="pending",
+            )
+            db.add(obj)
+            db.flush()
+            db.add(
+                Image(
+                    object_id=obj.id,
+                    image_sequence=1,
+                    source_identifier="Arachne 999 / 5551",
+                    file_url="https://arachne.dainst.org/data/image/5551",
+                )
+            )
+            db.commit()
+            obj_id = obj.id
+        finally:
+            db.close()
+
+        mock_store.return_value = "/api/images/obj_ARACHNE_999_abc123.jpg"
+
+        # Act
+        res = client.post(f"/objects/{obj_id}/recover-images")
+
+        # Assert
+        assert res.status_code == 200
+        assert res.json()["images"][0]["file_url"] == "/api/images/obj_ARACHNE_999_abc123.jpg"
+        mock_store.assert_called_once_with(
+            "https://arachne.dainst.org/data/image/5551",
+            object_identifier="ARACHNE-999",
+            prefix="obj",
+        )
+
+    def test_edhExtractPhotoUrls_edgeUpgradesAllowlistedHttpAndRejectsUntrustedHttp(self):
+        # Arrange
+        from src.services.museums.edh import EdhEpigraphicAdapter
+
+        raw_photos = [
+            {"url": "http://edh.ub.uni-heidelberg.de/fotos/F000123.jpg"},
+            {"url": "http://edh-www.adw.uni-heidelberg.de/fotos/F000456.jpg"},
+            {"url": "http://evil.example.com/payload.jpg"},
+        ]
+
+        # Act
+        urls = EdhEpigraphicAdapter._extract_photo_urls(raw_photos)
+
+        # Assert
+        assert urls == [
+            "https://edh.ub.uni-heidelberg.de/fotos/F000123.jpg",
+            "https://edh-www.adw.uni-heidelberg.de/fotos/F000456.jpg",
+        ]
+
+    def test_normalizeImageUrl_extraordinaryMediaBmWithoutLocalSeed_preservesValidatedUrl(self):
+        # Arrange
+        from src.schemas import ImageResponse
+        from src.services.object_service import _normalize_image_url
+
+        media_url = "https://media.britishmuseum.org/media/Repository/Documents/2014_10/10_12/item.jpg"
+
+        # Act
+        service_url = _normalize_image_url(media_url, inventory_number="1986,1001.15")
+        schema_url = ImageResponse.normalize_file_url(media_url)
+
+        # Assert
+        assert service_url == media_url
+        assert schema_url == media_url

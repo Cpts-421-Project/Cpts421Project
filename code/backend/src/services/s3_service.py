@@ -3,6 +3,7 @@ S3 and MinIO Cloud Storage Service.
 Unified interface for uploading, validating, and caching artifact photos in our storage bucket.
 Enforces SSRF prevention, MIME magic-byte verification, and strict payload size limits.
 """
+import time
 import uuid
 from pathlib import PurePosixPath
 from typing import Any, Optional, Set, Tuple
@@ -25,7 +26,7 @@ MAX_FILE_SIZE_MB = 10
 MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
 USER_AGENT = "AcademicArtifactDB/1.0 (https://github.com/Cpts-421-Project/Cpts421Project; Academic Research Project)"
-IMAGE_ACCEPT_HEADER = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+IMAGE_ACCEPT_HEADER = "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.5"
 
 IMAGE_MAGIC_BYTES = {
     b'\xff\xd8\xff': ('jpg', 'image/jpeg'),
@@ -45,6 +46,9 @@ def get_s3_client():
             boto_config = Config(
                 signature_version='s3v4',
                 s3={'addressing_style': addressing_style},
+                connect_timeout=5,
+                read_timeout=10,
+                retries={'max_attempts': 2, 'mode': 'standard'},
                 request_checksum_calculation='when_required',
                 response_checksum_validation='when_required',
             )
@@ -52,6 +56,9 @@ def get_s3_client():
             boto_config = Config(
                 signature_version='s3v4',
                 s3={'addressing_style': addressing_style},
+                connect_timeout=5,
+                read_timeout=10,
+                retries={'max_attempts': 2, 'mode': 'standard'},
             )
         s3_client = boto3.client(
             's3',
@@ -314,44 +321,66 @@ def _fetch_validated_image_bytes(image_url: str) -> Optional[Tuple[bytes, str, s
         app_logger.warning("External download rejected by SSRF allowlist", extra={"url": image_url})
         return None
 
-    response = requests.get(
-        image_url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": IMAGE_ACCEPT_HEADER,
-        },
-        timeout=15,
-        stream=True,
-    )
-    try:
-        final_url = getattr(response, "url", None)
-        if isinstance(final_url, str) and final_url and not is_safe_image_url(final_url):
-            app_logger.warning(
-                "External download redirect rejected by SSRF allowlist",
-                extra={"url": final_url},
-            )
-            return None
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": IMAGE_ACCEPT_HEADER,
+    }
+    if (urlparse(image_url).hostname or "").lower() == "www.artic.edu":
+        headers["AIC-User-Agent"] = USER_AGENT
 
-        response.raise_for_status()
+    for attempt in range(2):
+        retry_delay: Optional[float] = None
+        response = requests.get(
+            image_url,
+            headers=headers,
+            timeout=15,
+            stream=True,
+        )
+        try:
+            status_code = getattr(response, "status_code", None)
+            if status_code in (429, 503) and attempt == 0:
+                resp_headers = getattr(response, "headers", None)
+                retry_after = resp_headers.get("Retry-After") if hasattr(resp_headers, "get") else None
+                retry_delay = 1.0
+                if retry_after is not None:
+                    try:
+                        retry_delay = min(3.0, max(0.5, float(str(retry_after).strip())))
+                    except (ValueError, TypeError):
+                        retry_delay = 1.0
+            else:
+                final_url = getattr(response, "url", None)
+                if isinstance(final_url, str) and final_url and not is_safe_image_url(final_url):
+                    app_logger.warning(
+                        "External download redirect rejected by SSRF allowlist",
+                        extra={"url": final_url},
+                    )
+                    return None
 
-        # SEC-07: Stream with size limit
-        chunks = []
-        total = 0
-        for chunk in response.iter_content(chunk_size=8192):
-            if not chunk:
-                continue
-            total += len(chunk)
-            if total > MAX_FILE_SIZE_BYTES:
-                app_logger.warning("Image download exceeded size limit", extra={"url": image_url})
-                return None
-            chunks.append(chunk)
+                response.raise_for_status()
 
-        content = b"".join(chunks)
-        detected_ext, detected_mime = validate_magic_bytes(content)
-        return content, detected_ext, detected_mime
-    finally:
-        if hasattr(response, "close"):
-            response.close()
+                # SEC-07: Stream with size limit
+                chunks = []
+                total = 0
+                for chunk in response.iter_content(chunk_size=8192):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_FILE_SIZE_BYTES:
+                        app_logger.warning("Image download exceeded size limit", extra={"url": image_url})
+                        return None
+                    chunks.append(chunk)
+
+                content = b"".join(chunks)
+                detected_ext, detected_mime = validate_magic_bytes(content)
+                return content, detected_ext, detected_mime
+        finally:
+            if hasattr(response, "close"):
+                response.close()
+
+        if retry_delay is not None:
+            time.sleep(retry_delay)
+
+    return None
 
 
 def download_and_store_image(
@@ -379,6 +408,10 @@ def download_and_store_image(
     if "images.metmuseum.org" in image_url.lower() and "/original/" in image_url:
         fallback_url = image_url.replace("/original/", "/web-large/", 1)
         if fallback_url != image_url and is_safe_image_url(fallback_url):
+            candidate_urls.append(fallback_url)
+    if "arachne.dainst.org/data/image/" in image_url.lower() and "?" not in image_url:
+        fallback_url = f"{image_url}?height=1200"
+        if is_safe_image_url(fallback_url):
             candidate_urls.append(fallback_url)
 
     fetched: Optional[Tuple[bytes, str, str]] = None

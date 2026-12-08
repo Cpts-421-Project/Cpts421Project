@@ -8,6 +8,7 @@ import {
     reduceDiscoveryProgress,
     streamDiscoverySearch,
 } from '../utils/discoveryStream';
+import { PLACEHOLDER_ARTIFACT_URL, handleArtifactImageError } from '../utils/imageFallback';
 
 const formatExcludedSummary = (duplicatesCount = 0, rejectedCount = 0) => {
     const dupes = duplicatesCount ?? 0;
@@ -1697,7 +1698,7 @@ const DiscoveryPage = () => {
                                     const key = getCandidateKey(cand);
                                     const isChecked = selectedKeys.includes(key);
                                     const isRejecting = Boolean(rejectingKeys[key]);
-                                    const previewUrl = cand.images?.[0]?.file_url || '/placeholder-artifact.svg';
+                                    const previewUrl = cand.images?.[0]?.file_url || PLACEHOLDER_ARTIFACT_URL;
                                     const dimsSummary = formatDimensionsSummary(cand);
                                     const workerBadge = getWorkerBadgeMeta(cand);
 
@@ -1724,10 +1725,7 @@ const DiscoveryPage = () => {
                                                     height={96}
                                                     loading="lazy"
                                                     referrerPolicy="no-referrer"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = '/placeholder-artifact.svg';
-                                                    }}
+                                                    onError={handleArtifactImageError}
                                                     className="w-24 h-24 object-cover rounded-lg border border-gray-200 bg-gray-100 flex-shrink-0"
                                                 />
                                                 <div className="min-w-0 flex-1 space-y-1.5">
