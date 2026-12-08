@@ -958,8 +958,8 @@ class TestTwoExcelSchemaAlignment:
                 row[0]
                 for row in conn.execute(text("SELECT keyword FROM discovery_keywords")).fetchall()
             }
-        assert len(seeded_kws) == 62
-        assert {"ancient worker", "vitrearii", "Pygmalion"}.issubset(seeded_kws)
+        assert len(seeded_kws) == 95
+        assert {"ancient worker", "vitrearii", "Pygmalion", "dyer", "forgeron", "sutor"}.issubset(seeded_kws)
 
         mig_engine.dispose()
 
