@@ -144,6 +144,76 @@ class TestWorkerDepictionScorerNormal:
             assert "craftsman" not in preset["name"].lower()
             assert "craftsman" not in preset["description"].lower()
 
+    def test_scoreWorkerDepiction_multilingualEuropeanMuseumCatalogs_scoreMediumOrHigh(self):
+        # Arrange
+        german = score_worker_depiction(
+            title="Grabrelief eines Schusters",
+            description="Marmorrelief mit Darstellung eines Schuhmachers in seiner Werkstatt.",
+            has_image=True,
+            filled_fields_count=10,
+        )
+        french = score_worker_depiction(
+            title="Stèle funéraire d'un forgeron",
+            description="Bas-relief représentant un forgeron dans son atelier.",
+            has_image=True,
+            filled_fields_count=10,
+        )
+        italian = score_worker_depiction(
+            title="Rilievo raffigurante un fabbro nella sua bottega",
+            description="Scena di lavoro con artigiano al forno.",
+            has_image=True,
+            filled_fields_count=10,
+        )
+        latin_edh = score_worker_depiction(
+            title="Grabstein eines Schusters",
+            description="Römischer Grabstein mit Werkzeugdarstellung.",
+            inscriptions="D M L. Cornelio sutori et negotiatori",
+            has_image=True,
+            filled_fields_count=10,
+        )
+
+        # Act / Assert
+        for res in (german, french, italian, latin_edh):
+            assert res.score >= 35
+            assert res.confidence in ("medium", "high")
+            assert res.is_plain_tool is False
+
+    def test_scoreWorkerDepiction_imageAndMetadataCompleteness_liftsPhotographedRichRecord(self):
+        # Arrange
+        kwargs = {
+            "title": "Terracotta Figurine of a Potter",
+            "description": "Molded clay figurine from Boeotia.",
+        }
+
+        # Act
+        photographed_rich = score_worker_depiction(**kwargs, has_image=True, filled_fields_count=12)
+        unphotographed_sparse = score_worker_depiction(**kwargs, has_image=False, filled_fields_count=2)
+
+        # Assert
+        assert photographed_rich.score > unphotographed_sparse.score
+        assert "Has reference image" in photographed_rich.signals
+        assert "Rich catalog metadata" in photographed_rich.signals
+        assert "No image available" in unphotographed_sparse.signals
+
+    def test_scoreWorkerDepiction_singlePhraseDoesNotDoubleCountAndPreservesHeadroom(self):
+        # Arrange / Act
+        single_phrase = score_worker_depiction(
+            title="Terracotta Relief",
+            description="Fragmentary relief depicting a potter.",
+        )
+        centerpiece = score_worker_depiction(
+            title="Model of a Bakery and Brewery from the Tomb of Meketre",
+            description="Painted wooden tomb model showing bakers kneading dough and brewers straining mash.",
+            subject_tags=["Bakers", "Brewing"],
+            has_image=True,
+            filled_fields_count=12,
+        )
+
+        # Assert: single phrase avoids old +62 double-count and stays cleanly below centerpiece
+        assert single_phrase.score == 36
+        assert single_phrase.confidence == "medium"
+        assert centerpiece.score > single_phrase.score + 40
+
 
 class TestWorkerDepictionScorerEdge:
     """Boundary conditions, attribution traps, compound noise, and plain utilitarian tool guards."""
@@ -211,6 +281,80 @@ class TestWorkerDepictionScorerEdge:
         assert broad_order == ["glass", "lamp"]
         assert focused_generic == ["glass", "mold"]
 
+    def test_scoreWorkerDepiction_unscrubbedTagAndProvenanceUsageTraps_scoreZero(self):
+        # Arrange / Act
+        trapped_tags = score_worker_depiction(
+            title="Marble Vessel",
+            description="Undecorated Roman marble bowl.",
+            subject_tags=["Non-working", "Workshop of Nicosthenes", "Goldsmith Collection"],
+        )
+        provenance_and_usage = score_worker_depiction(
+            title="Bronze Vessel",
+            description="Purchased from a Cairo merchant; gift of Dr. Smith; used by a scribe; made by casting bronze.",
+        )
+
+        # Assert
+        assert trapped_tags.score == 0
+        assert trapped_tags.confidence == "none"
+        assert provenance_and_usage.score == 0
+        assert provenance_and_usage.confidence == "none"
+
+    def test_scoreWorkerDepiction_ambiguousEliteTerms_remainLowConfidence(self):
+        # Arrange / Act
+        banquet_attendant = score_worker_depiction(
+            title="Attic Red-Figure Kylix",
+            description="Banquet scene with a female attendant holding a mirror.",
+        )
+        captives_relief = score_worker_depiction(
+            title="Relief of Roman captives",
+            description="Triumphal panel with bound captives.",
+        )
+
+        # Assert
+        assert 0 < banquet_attendant.score < 35
+        assert banquet_attendant.confidence == "low"
+        assert 0 < captives_relief.score < 35
+        assert captives_relief.confidence == "low"
+
+    def test_scoreWorkerDepiction_terracottaLampMoldAndModernRepro_stayCapped(self):
+        # Arrange / Act
+        lamp_mold = score_worker_depiction(
+            title="Terracotta Lamp Mold",
+            description="Two-part mold for pottery lamps.",
+            object_name="Terracotta Lamp Mold",
+        )
+        potter_lamp_mold = score_worker_depiction(
+            title="Potter's Terracotta Lamp Mold",
+            description="Clay mold from a pottery kiln.",
+            object_name="Lamp mold",
+        )
+        modern_cast = score_worker_depiction(
+            title="Modern plaster cast after a Roman shoemaker relief",
+            description="19th-century copy of a funerary stele depicting a cobbler.",
+            subject_tags=["Craftworkers"],
+        )
+
+        # Assert
+        assert lamp_mold.score == 0
+        assert potter_lamp_mold.is_plain_tool is True
+        assert potter_lamp_mold.score <= 20
+        assert modern_cast.score <= 15
+        assert "Modern copy/reproduction" in modern_cast.signals
+
+    def test_scoreWorkerDepiction_imagePenaltyOnZeroScore_doesNotCreateNegativeOrFakeScore(self):
+        # Arrange / Act
+        non_worker = score_worker_depiction(
+            title="Marble Corinthian Capital",
+            description="Architectural fragment from a temple colonnade.",
+            has_image=False,
+            filled_fields_count=0,
+        )
+
+        # Assert
+        assert non_worker.score == 0
+        assert non_worker.confidence == "none"
+        assert non_worker.signals == []
+
     def test_interleaveKeywordBuckets_emptyBucketsOrZeroCap_returnsEmptyList(self):
         # Arrange / Act / Assert
         assert interleave_keyword_buckets([], cap=10) == []
@@ -244,3 +388,22 @@ class TestWorkerDepictionScorerExtraordinary:
         assert empty_res.confidence == "none"
         assert empty_res.signals == []
         assert 0 <= bounded_res.score <= 100
+
+    def test_scoreWorkerDepiction_penaltyOnMinimalPositiveAndExtremeMetadata_staysBounded(self):
+        # Arrange / Act
+        low_penalized = score_worker_depiction(
+            title="Stone Fragment",
+            description="Shows an attendant near a doorway.",
+            has_image=False,
+            filled_fields_count=-10,
+        )
+        extreme_fields = score_worker_depiction(
+            title="Relief Depicting a Potter",
+            filled_fields_count=999999,
+            has_image=True,
+        )
+
+        # Assert
+        assert low_penalized.score >= 1
+        assert low_penalized.confidence == "low"
+        assert 0 < extreme_fields.score <= 100

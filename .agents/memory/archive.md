@@ -1,4 +1,4 @@
-# Historical Execution Ledger (Cycles 4–53 Archive)
+# Historical Execution Ledger (Cycles 4–54 Archive)
 
 > **Connected Hub:** [MEMORY.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/MEMORY.md) | **Domain Nodes:** [architecture_and_infra.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/architecture_and_infra.md), [security_and_defense.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/security_and_defense.md), [data_and_catalog.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/data_and_catalog.md), [ui_and_formatting.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/ui_and_formatting.md), [lessons_and_invariants.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/lessons_and_invariants.md)
 
@@ -6,7 +6,11 @@ This archive preserves the full chronological execution history compacted out of
 
 ---
 
-## Cycles 21–53: Security Hardening, Memory Architecture, Discovery & Catalog Backfill
+## Cycles 21–54: Security Hardening, Memory Architecture, Discovery & Catalog Backfill
+
+- **Cycle 54 (Expandable Contributor Disclosures on `LandingPage.jsx`):**
+  - Added non-exclusive native `<details>`/`<summary>` arrow disclosures under each contributor card in [LandingPage.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/pages/LandingPage.jsx) (`items-start` grid, `aria-labelledby="creators-heading"`) displaying bulleted contribution lists for Asaf Kedar (full-stack architecture, gallery/search/map, discovery/review/admin, security/storage), Keagen Chapman (bulk artifact upload & Excel import), and Dr. Hallie Meredith (sponsorship & curation standards), with chevron rotation & `::details-content` animation in [index.css](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/index.css).
+  - Added Normal/Edge/Extraordinary disclosure tests in [FormattingAlignment.test.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/test/FormattingAlignment.test.jsx) and archived Cycle 51 to [archive.md](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/.agents/memory/archive.md).
 
 - **Cycle 53 (Two-Tier Staff Navigation Header in `Layout.jsx`):**
   - Refactored `<header>` in [Layout.jsx](file:///Users/asafkedar/Documents/WSU/year%204/Semester%202/CPT_S-421/Cpts421Project/code/frontend/src/components/Layout.jsx) into a single primary row (brand title + `<nav aria-label="Primary">` + right-pinned `ml-auto` `Contact`/user/`Logout` controls) and a conditional `bg-slate-50 border-t border-gray-200` `<nav aria-label="Admin">` sub-bar when `isAdmin`, with `whitespace-nowrap` on nav links and header controls while preserving `INV-UI-03` (`shrink-0` + `flex-1 min-h-0 overflow-hidden` outlet).
