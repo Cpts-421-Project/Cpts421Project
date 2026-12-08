@@ -366,6 +366,11 @@ def _apply_worker_score(
     """Attach ancient worker depiction score, confidence tier, and matched signal reasons."""
     inscr_parts = [p for p in (candidate.get("inscription_1"), candidate.get("inscription_2")) if p]
     desc_parts = [p for p in (candidate.get("description"), extra_description) if p]
+    images = candidate.get("images") or []
+    has_image = any(
+        isinstance(img, dict) and bool((img.get("file_url") or "").strip())
+        for img in images
+    )
     scored = score_worker_depiction(
         title=candidate.get("object_type"),
         description=" ".join(desc_parts) if desc_parts else None,
@@ -374,6 +379,8 @@ def _apply_worker_score(
         object_name=object_name,
         inscriptions=" ; ".join(inscr_parts) if inscr_parts else None,
         material=candidate.get("material"),
+        has_image=has_image,
+        filled_fields_count=candidate.get("filled_fields_count"),
     )
     candidate["worker_relevance_score"] = scored.score
     candidate["worker_confidence"] = scored.confidence

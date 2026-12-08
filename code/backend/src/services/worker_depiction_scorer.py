@@ -344,6 +344,13 @@ _MET_TAG_RULES: List[Tuple[Tuple[str, ...], Tuple[str, ...]]] = [
     ),
 ]
 
+_WEAK_CONTROLLED_SUBJECT_TERMS: FrozenSet[str] = frozenset({
+    "servant",
+    "servants",
+    "attendant",
+    "attendants",
+})
+
 # Controlled museum subject-tag terms indicating depicted labor or workers
 _CONTROLLED_SUBJECT_TERMS: FrozenSet[str] = frozenset({
     "working",
@@ -394,8 +401,6 @@ _CONTROLLED_SUBJECT_TERMS: FrozenSet[str] = frozenset({
     "slaves",
     "slavery",
     "enslaved",
-    "servant",
-    "servants",
     "merchant",
     "merchants",
     "doctor",
@@ -455,6 +460,9 @@ _CONTROLLED_SUBJECT_TERMS: FrozenSet[str] = frozenset({
 _CASE_SENSITIVE_ATTR_RE = re.compile(
     r"\b(?:the\s+)?(?:[A-Z][A-Za-z0-9'\-]{1,35}\s+){1,3}Painter\b"
 )
+_CASE_SENSITIVE_HONORIFIC_RE = re.compile(
+    r"\bDr\.\s+(?:[A-Z][A-Za-z'\-]+\s+){0,2}[A-Z][A-Za-z'\-]+"
+)
 _ATTRIBUTION_BOILERPLATE_RE = re.compile(
     r"(?:"
     r"\battributed to\b[^.;,\n]{0,90}"
@@ -466,13 +474,27 @@ _ATTRIBUTION_BOILERPLATE_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+_PROVENANCE_AND_USAGE_RE = re.compile(
+    r"(?:"
+    r"\b(?:purchased|acquired|bought|obtained)\s+from\b[^.;,\n]{0,80}"
+    r"|\b(?:gift|bequest|collection|formerly in the collection|ex-collection|property)\s+of\b[^.;,\n]{0,80}"
+    r"|\b(?:donated|lent|excavated)\s+by\b[^.;,\n]{0,80}"
+    r"|\b(?:used|worn|carried|owned|commissioned|dedicated|offered|employed|utilized|utilised)\s+by\b[^.;,\n]{0,65}"
+    r"|\bmade\s+by\s+(?:forging|casting|hammering|moulding|molding|blowing|weaving|carving|turning|throwing)\b"
+    r"|\blost-?wax\s+casting\b"
+    r"|\b(?:hollow|solid)-?cast\b"
+    r"|\b(?:standard|torch|cup|shield|armou?r|spear|flag|sword)-?bearers?\b"
+    r"|\bforging\s+an?\s+(?:alliance|treaty|link|bond|empire|peace)\b"
+    r")",
+    re.IGNORECASE,
+)
 _COMPOUND_NOISE_RE = re.compile(
     r"\b(?:"
     r"works? of art"
     r"|open-?work|metal-?work|wood-?work|stone-?work|gold-?work|silver-?work|iron-?work"
     r"|lace-?work|needle-?work|net-?work|frame-?work|earth-?work|art-?work|master-?work|inlay-?work|basket-?work"
     r"|craftsmanship|workmanship"
-    r"|moul?d-?blown|free-?blown|wheel-?thrown|hand-?built|press-?moul?ded"
+    r"|mou?ld-?blown|free-?blown|wheel-?thrown|hand-?built|press-?mou?lded"
     r"|bow (?:fibula|brooch|harp|lyre)s?"
     r"|rain-?bows?"
     r"|saw-?tooth"
@@ -481,8 +503,32 @@ _COMPOUND_NOISE_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+_NEGATIVE_TAG_RE = re.compile(
+    r"\b(?:non-?working|unworked|not\s+working|collection|bequest|gift\s+of|"
+    r"attributed\s+to|workshop\s+of|school\s+of|circle\s+of|manner\s+of|modern)\b",
+    re.IGNORECASE,
+)
+_MODERN_REPRO_RE = re.compile(
+    r"\b(?:modern\s+(?:copy|cast|replica|reproduction|forgery)|plaster\s+cast\s+after|"
+    r"after\s+the\s+antique|19th[- ]century\s+copy|electrotype)\b",
+    re.IGNORECASE,
+)
 
-# Worker terms anchored strictly to occupations, actions, and mythic artisans
+# Ambiguous/elite-context terms scored conservatively compared to explicit craft/labor roles
+_WEAK_WORKER_TERMS: Tuple[str, ...] = (
+    "attendant",
+    "attendants",
+    "bearer",
+    "bearers",
+    "captive",
+    "captives",
+    "servant",
+    "servants",
+    "builder",
+    "builders",
+)
+
+# Worker terms anchored strictly to occupations, actions, and mythic artisans (English + Latin/DE/FR/IT)
 _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "ancient worker",
     "ancient workers",
@@ -551,8 +597,6 @@ _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "tailors",
     "carver",
     "carvers",
-    "builder",
-    "builders",
     "apprentice",
     "apprentices",
     "merchant",
@@ -566,14 +610,10 @@ _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "slave",
     "slaves",
     "enslaved",
-    "servant",
-    "servants",
-    "attendant",
-    "attendants",
+    "offering bearer",
+    "offering bearers",
     "porter",
     "porters",
-    "bearer",
-    "bearers",
     "miner",
     "miners",
     "brickmaker",
@@ -586,8 +626,6 @@ _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "serfs",
     "peasant",
     "peasants",
-    "captive",
-    "captives",
     "physician",
     "physicians",
     "midwife",
@@ -638,9 +676,12 @@ _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "making bricks",
     "brick-making",
     "smelting bronze",
-    "casting bronze",
+    "bronze foundry",
     "hammering iron",
-    "forging",
+    "forging iron",
+    "forging metal",
+    "blacksmith forging",
+    "smith forging",
     "throwing on a wheel",
     "shaping pottery",
     "quarrying",
@@ -662,6 +703,180 @@ _WORKER_OCCUPATION_TERMS: Tuple[str, ...] = (
     "blowing glass",
     "mending nets",
     "making shoes",
+    # German
+    "handwerker",
+    "schmied",
+    "schmiede",
+    "goldschmied",
+    "silberschmied",
+    "töpfer",
+    "toepfer",
+    "weber",
+    "weberin",
+    "schuster",
+    "schusters",
+    "schuhmacher",
+    "schuhmachers",
+    "zimmermann",
+    "schreiner",
+    "bäcker",
+    "baecker",
+    "fleischer",
+    "metzger",
+    "bildhauer",
+    "steinmetz",
+    "bauer",
+    "bauern",
+    "fischer",
+    "hirte",
+    "hirten",
+    "schreiber",
+    "arzt",
+    "ärztin",
+    "hebamme",
+    "kaufmann",
+    "händler",
+    "haendler",
+    "sklave",
+    "sklavin",
+    "sklaven",
+    "glasbläser",
+    "glasblaeser",
+    "walker",
+    "gerber",
+    "bergmann",
+    "barbier",
+    "seemann",
+    "matrose",
+    "schiffbauer",
+    "müller",
+    "mueller",
+    "winzer",
+    "arbeiter",
+    "arbeitsszene",
+    "handwerkerszene",
+    # French
+    "forgeron",
+    "orfèvre",
+    "orfevre",
+    "potier",
+    "tisserand",
+    "tisserande",
+    "cordonnier",
+    "charpentier",
+    "menuisier",
+    "boulanger",
+    "boucher",
+    "sculpteur",
+    "tailleur de pierre",
+    "maçon",
+    "macon",
+    "paysan",
+    "agriculteur",
+    "pêcheur",
+    "pecheur",
+    "berger",
+    "médecin",
+    "medecin",
+    "sage-femme",
+    "marchand",
+    "commerçant",
+    "esclave",
+    "esclaves",
+    "verrier",
+    "foulon",
+    "tanneur",
+    "mineur",
+    "marin",
+    "rameur",
+    "meunier",
+    "vigneron",
+    "ouvrier",
+    "travailleur",
+    "scène de travail",
+    "scene de travail",
+    "scène d'atelier",
+    # Italian
+    "artigiano",
+    "artigiani",
+    "fabbro",
+    "orefice",
+    "vasaio",
+    "tessitore",
+    "tessitrice",
+    "calzolaio",
+    "falegname",
+    "carpentiere",
+    "fornaio",
+    "panettiere",
+    "macellaio",
+    "scultore",
+    "scalpellino",
+    "muratore",
+    "contadino",
+    "agricoltore",
+    "pescatore",
+    "pastore",
+    "scriba",
+    "medico",
+    "ostetrica",
+    "mercante",
+    "commerciante",
+    "schiavo",
+    "schiava",
+    "schiavi",
+    "vetraio",
+    "fullone",
+    "conciatore",
+    "minatore",
+    "marinaio",
+    "rematore",
+    "mugnaio",
+    "vendemmiatore",
+    "operaio",
+    "lavoratore",
+    "scena di lavoro",
+    "scena di bottega",
+    # Latin
+    "sutor",
+    "faber",
+    "pistor",
+    "medicus",
+    "medica",
+    "obstetrix",
+    "pictor",
+    "fullo",
+    "figulus",
+    "textor",
+    "textrix",
+    "aurifex",
+    "argentarius",
+    "ferrarius",
+    "lignarius",
+    "lapidarius",
+    "marmorarius",
+    "artifex",
+    "opifex",
+    "mercator",
+    "negotiator",
+    "institor",
+    "caupo",
+    "tonsor",
+    "piscator",
+    "agricola",
+    "pastor",
+    "navicularius",
+    "nauta",
+    "mensor",
+    "servus",
+    "serva",
+    "ancilla",
+    "metallarius",
+    "lanarius",
+    "coriarius",
+    "tinctor",
+    "caligarius",
+    "vestiarius",
 )
 
 _WORKPLACE_TERMS: Tuple[str, ...] = (
@@ -678,16 +893,42 @@ _WORKPLACE_TERMS: Tuple[str, ...] = (
     "boatyard",
     "carpenter's shop",
     "potter's shop",
+    # German
+    "werkstatt",
+    "bäckerei",
+    "töpferei",
+    "weberei",
+    # French
+    "atelier",
+    "boulangerie",
+    "tannerie",
+    "foulonnerie",
+    # Italian
+    "bottega",
+    "fucina",
+    "forno",
+    "panificio",
+    "conceria",
+    # Latin
+    "officina",
+    "taberna",
+    "pistrinum",
+    "fullonica",
+    "figlina",
 )
 
 _OCCUPATION_PATTERN = "|".join(
     sorted((re.escape(term) for term in _WORKER_OCCUPATION_TERMS), key=len, reverse=True)
+)
+_WEAK_PATTERN = "|".join(
+    sorted((re.escape(term) for term in _WEAK_WORKER_TERMS), key=len, reverse=True)
 )
 _WORKPLACE_PATTERN = "|".join(
     sorted((re.escape(term) for term in _WORKPLACE_TERMS), key=len, reverse=True)
 )
 
 _WORKER_TERM_RE = re.compile(rf"\b(?:{_OCCUPATION_PATTERN})\b", re.IGNORECASE)
+_WEAK_TERM_RE = re.compile(rf"\b(?:{_WEAK_PATTERN})\b", re.IGNORECASE)
 _WORKPLACE_TERM_RE = re.compile(rf"\b(?:{_WORKPLACE_PATTERN})\b", re.IGNORECASE)
 
 _DEPICTION_CUES = (
@@ -695,40 +936,86 @@ _DEPICTION_CUES = (
     r"scene(?:s)?(?: of| with)?|tomb model|funerary model|model of|"
     r"relief(?:s)?(?: of| with)?|stele|stela|figurine|statuette|statue|"
     r"figure(?:s)? of|fresco|wall painting|painting|mosaic|plaque|"
-    r"sarcophagus|portrait|bust|gravestone|tombstone|epitaph|group of"
+    r"sarcophagus|portrait|bust|gravestone|tombstone|epitaph|group of|"
+    r"darstellung|zeigt|abgebildet|grabrelief|weihrelief|marmorrelief|"
+    r"représentant|representant|représentation|montrant|scène de|scene de|stèle|bas-relief|"
+    r"raffigurante|raffigurazione|mostra|scena di|rilievo|bassorilievo"
 )
 _TITLE_DEPICT_WORKER_RE = re.compile(
     rf"\b(?:{_DEPICTION_CUES})\b[^.;]{{0,70}}\b(?:{_OCCUPATION_PATTERN}|{_WORKPLACE_PATTERN})\b"
-    rf"|\b(?:{_OCCUPATION_PATTERN})\b[^.;]{{0,50}}\b(?:relief|stele|stela|figurine|statuette|statue|fresco|mosaic|model|painting|ushabti|shabti)\b",
+    rf"|\b(?:{_OCCUPATION_PATTERN})\b[^.;]{{0,50}}\b(?:relief|stele|stela|figurine|statuette|statue|fresco|mosaic|model|painting|ushabti|shabti|grabrelief|weihrelief|stèle|rilievo)\b",
     re.IGNORECASE,
 )
+_TITLE_DEPICT_WEAK_RE = re.compile(
+    rf"\b(?:{_DEPICTION_CUES})\b[^.;]{{0,70}}\b(?:{_WEAK_PATTERN})\b"
+    rf"|\b(?:{_WEAK_PATTERN})\b[^.;]{{0,50}}\b(?:relief|stele|stela|figurine|statuette|statue|fresco|mosaic|model|painting|ushabti|shabti|grabrelief|weihrelief|stèle|rilievo)\b",
+    re.IGNORECASE,
+)
+_DESC_DEPICT_CUE_PREFIX = (
+    r"(?:"
+    r"\b(?:depicting|depicts|depiction of|showing|shows|scene(?:s)?(?: of| with)?|"
+    r"model of|tomb model|funerary model|relief of|painting of|fresco of|mosaic of|"
+    r"figure of|portraying|darstellung(?:\s+eines|\s+einer|\s+von)?|zeigt|abgebildet|"
+    r"représentant|representant|représentation(?:\s+de)?|montrant|scène de|scene de|"
+    r"raffigurante|raffigurazione(?:\s+di)?|mostra|scena di)\b"
+    r"|(?:représentation\s+d|scène\s+d|scene\s+d)['’]"
+    r")"
+)
 _DESC_DEPICT_PHRASE_RE = re.compile(
-    rf"\b(?:depicting|depicts|depiction of|showing|shows|scene(?:s)?(?: of| with)?|"
-    rf"model of|tomb model|funerary model|relief of|painting of|fresco of|mosaic of|figure of|portraying)\b"
+    rf"{_DESC_DEPICT_CUE_PREFIX}"
     rf"[^.;\n]{{0,90}}\b(?P<term>{_OCCUPATION_PATTERN}|{_WORKPLACE_PATTERN})\b",
     re.IGNORECASE,
 )
+_DESC_WEAK_DEPICT_PHRASE_RE = re.compile(
+    rf"{_DESC_DEPICT_CUE_PREFIX}"
+    rf"[^.;\n]{{0,90}}\b(?P<term>{_WEAK_PATTERN})\b",
+    re.IGNORECASE,
+)
 _FIGURATIVE_MEDIUM_RE = re.compile(
-    r"\b(?:relief|stele|stela|fresco|wall painting|mosaic|tomb model|funerary model|"
+    r"\b(?:"
+    r"relief|stele|stela|fresco|wall painting|mosaic|tomb model|funerary model|"
     r"figurine|statuette|statue|ushabti|shabti|amphora|kylix|krater|lekythos|pelike|"
     r"hydria|skyphos|oinochoe|vase|alabastron|sarcophagus|plaque|gem|intaglio|cameo|"
-    r"seal|gold-glass|roundel|ostracon|papyrus|painting|medallion|terracotta lamp)\b",
+    r"seal|gold-glass|roundel|ostracon|papyrus|painting|medallion|terracotta lamp(?!\s+mou?ld)|"
+    r"grabrelief|weihrelief|marmorrelief|wandmalerei|mosaik|sarkophag|grabstein|terrakottafigur|"
+    r"stèle|bas-relief|fresque|peinture murale|mosaïque|mosaique|sarcophage|"
+    r"rilievo|bassorilievo|affresco|pittura parietale|mosaico|sarcofago|statuetta"
+    r")\b",
     re.IGNORECASE,
 )
 _OCCUPATIONAL_INSCRIPTION_RE = re.compile(
-    r"\b(?:sutor|faber|pistor|medicus|pictor|vitrearius|fullo|ergasterion|"
-    r"shoemaker|blacksmith|scribe|physician|baker|potter|weaver|carpenter|sculptor|merchant|craftsman|workshop)\b",
+    r"\b(?:"
+    r"sutor(?:i|is|e|em|es|ibus)?|faber|fabr[oi]|fabrum|pistor(?:i|is|e|em|es)?|"
+    r"medic[ou]s?|medici|medico|medica(?:e|m)?|obstetrix|pictor(?:i|is|e|es)?|"
+    r"vitreari[ou]s?|vitrearii|vitreario|fullo(?:n[ei]s?|ni)?|ergasterion|"
+    r"figul[ou]s?|figuli|figulo|textor(?:i|is|e|es)?|textrix|"
+    r"aurifex|aurific[ie]s?|aurifici|argentari[ou]s?|argentarii|argentario|"
+    r"ferrari[ou]s?|ferrarii|lignari[ou]s?|lignarii|lapidari[ou]s?|lapidarii|lapidario|"
+    r"marmorari[ou]s?|marmorarii|marmorario|artifex|opifex|"
+    r"mercator(?:i|is|e|em|es|ibus)?|negotiator(?:i|is|e|em|es|ibus)?|institor(?:i|is)?|"
+    r"caupo(?:n[ei]s?)?|tonsor(?:i|is|e)?|piscator(?:i|is|e|es)?|agricola(?:e|m)?|pastor(?:i|is)?|"
+    r"naviculari[ou]s?|navicularii|nauta(?:e|m)?|mensor(?:i|is)?|"
+    r"serv[ou]s?|servi|servo|serva(?:e|m)?|ancilla(?:e|m)?|"
+    r"metallari[ou]s?|lanari[ou]s?|coriari[ou]s?|tinctor(?:i|is)?|caligari[ou]s?|vestiari[ou]s?|"
+    r"officina(?:e|m)?|taberna(?:e|m)?|pistrin[ou]m|fullonica|figlina|"
+    r"shoemaker|blacksmith|scribe|physician|baker|potter|weaver|carpenter|sculptor|merchant|craftsman|workshop|"
+    r"schuster|schmied|bäcker|töpfer|weber|arzt|kaufmann|werkstatt|"
+    r"forgeron|cordonnier|boulanger|potier|médecin|marchand|atelier|"
+    r"fabbro|calzolaio|fornaio|vasaio|medico|mercante|bottega"
+    r")\b",
     re.IGNORECASE,
 )
 
 _PLAIN_TOOL_RE = re.compile(
     r"\b(?:"
-    r"loom ?weights?|spindle ?whorls?|iron saw|bronze saw|handsaw|saw blade|"
+    r"loom[- ]?weights?|spindle[- ]?whorls?|iron saw|bronze saw|handsaw|saw blade|"
     r"bronze drill|bow drill|chisel|adze|awl|fish ?hook|net sinker|"
     r"scale weight|balance weight|stylus|stilus|wax tablet|"
-    r"casting moul?d|lamp moul?d|glass moul?d|millstone|quern|mortar and pestle|"
+    r"casting mou?ld|lamp[- ]?mou?lds?|terracotta lamp[- ]?mou?lds?|glass mou?ld|"
+    r"millstone|quern|mortar and pestle|"
     r"sickle|plowshare|ploughshare|hoe|spade|trowel|plumb bob|anvil|tongs|"
-    r"crucible|shuttle|bobbin|shears|cleaver|pickaxe|brick stamp|bread stamp"
+    r"crucible|shuttle|bobbin|shears|cleaver|pickaxe|"
+    r"brick stamps?|bread stamps?|pottery stamps?|coin dies?|matrices"
     r")\b",
     re.IGNORECASE,
 )
@@ -766,11 +1053,13 @@ def _safe_str(val: Any) -> str:
 
 
 def _scrub_noise(text: str) -> str:
-    """Strip maker/artist attribution credits and non-worker compound words before scoring."""
+    """Strip maker/artist credits, provenance, usage boilerplate, and non-worker compounds before scoring."""
     if not text:
         return ""
     scrubbed = _CASE_SENSITIVE_ATTR_RE.sub(" ", text)
+    scrubbed = _CASE_SENSITIVE_HONORIFIC_RE.sub(" ", scrubbed)
     scrubbed = _ATTRIBUTION_BOILERPLATE_RE.sub(" ", scrubbed)
+    scrubbed = _PROVENANCE_AND_USAGE_RE.sub(" ", scrubbed)
     scrubbed = _COMPOUND_NOISE_RE.sub(" ", scrubbed)
     return re.sub(r"\s+", " ", scrubbed).strip()
 
@@ -882,13 +1171,16 @@ def score_worker_depiction(
     object_name: Optional[str] = None,
     inscriptions: Optional[str] = None,
     material: Optional[str] = None,  # noqa: ARG001 - accepted for signature uniformity; intentionally excluded from positive scoring
+    has_image: Optional[bool] = None,
+    filled_fields_count: Optional[int] = None,
 ) -> WorkerDepictionResult:
     """
     Score how strongly an artifact depicts an ancient worker or labor scene (0-100).
 
     Controlled depiction metadata (`subject_tags`), visual alt-text, cleaned titles,
-    and scholarly descriptions contribute positive points; artist/maker attributions,
-    manufacturing-technique terms, and plain utilitarian tools are suppressed.
+    scholarly descriptions, and image/metadata completeness contribute to the score;
+    artist/maker attributions, provenance/usage boilerplate, modern reproductions,
+    and plain utilitarian tools are suppressed.
     """
     raw_title = _safe_str(title)
     raw_object_name = _safe_str(object_name)
@@ -909,27 +1201,46 @@ def score_worker_depiction(
         if msg not in signals and len(signals) < 6:
             signals.append(msg)
 
-    # 1. Controlled depiction subject tags (AAT / Wikidata P180 / AIC subject_titles / V&A contentPerson)
-    matched_subject_tags: List[str] = []
+    # 1. Controlled depiction subject tags (scrubbed, split into strong vs. weak terms)
+    strong_subject_tags: List[str] = []
+    weak_subject_tags: List[str] = []
     seen_subject_low: set[str] = set()
     for raw_tag in subject_tags or ():
         tag = _safe_str(raw_tag)
-        if not tag:
+        if not tag or _NEGATIVE_TAG_RE.search(tag):
             continue
-        low_tag = tag.lower()
+        cleaned_tag = _scrub_noise(tag)
+        if not cleaned_tag:
+            continue
+        low_tag = cleaned_tag.lower()
         if low_tag in seen_subject_low:
             continue
         tag_tokens = set(re.findall(r"[a-z]+", low_tag))
-        if low_tag in _CONTROLLED_SUBJECT_TERMS or (tag_tokens & _CONTROLLED_SUBJECT_TERMS) or _WORKER_TERM_RE.search(tag):
+        if (
+            low_tag in _CONTROLLED_SUBJECT_TERMS
+            or (tag_tokens & _CONTROLLED_SUBJECT_TERMS)
+            or _WORKER_TERM_RE.search(cleaned_tag)
+        ):
             seen_subject_low.add(low_tag)
-            matched_subject_tags.append(tag)
-            if len(matched_subject_tags) >= 2:
+            strong_subject_tags.append(cleaned_tag)
+            if len(strong_subject_tags) >= 2:
                 break
+        elif (
+            low_tag in _WEAK_CONTROLLED_SUBJECT_TERMS
+            or (tag_tokens & _WEAK_CONTROLLED_SUBJECT_TERMS)
+            or _WEAK_TERM_RE.search(cleaned_tag)
+        ):
+            seen_subject_low.add(low_tag)
+            weak_subject_tags.append(cleaned_tag)
 
-    if matched_subject_tags:
-        score += 35 if len(matched_subject_tags) == 1 else 50
-        for tag in matched_subject_tags:
+    if strong_subject_tags:
+        score += 25 if len(strong_subject_tags) == 1 else 35
+        for tag in strong_subject_tags:
             _add_signal(f"Subject tag: {tag}")
+    elif weak_subject_tags:
+        score += 15
+        for tag in weak_subject_tags[:2]:
+            _add_signal(f"Subject tag (weak): {tag}")
 
     # 2. Title & object_name depiction scoring
     has_title_depict_worker = False
@@ -937,76 +1248,131 @@ def score_worker_depiction(
         depict_match = _TITLE_DEPICT_WORKER_RE.search(title_combined)
         worker_match = _WORKER_TERM_RE.search(title_combined)
         workplace_match = _WORKPLACE_TERM_RE.search(title_combined)
+        weak_match = _WEAK_TERM_RE.search(title_combined)
+        weak_depict_match = _TITLE_DEPICT_WEAK_RE.search(title_combined) if weak_match else None
         if depict_match and worker_match:
             has_title_depict_worker = True
-            score += 45
+            score += 30
             _add_signal(f"Title depicts worker: {worker_match.group(0).lower()}")
         elif worker_match:
-            score += 35
+            score += 22
             _add_signal(f"Title mentions worker: {worker_match.group(0).lower()}")
         elif depict_match and workplace_match:
             has_title_depict_worker = True
-            score += 40
+            score += 25
             _add_signal(f"Title depicts workplace: {workplace_match.group(0).lower()}")
         elif workplace_match:
-            score += 30
+            score += 18
             _add_signal(f"Title mentions workplace: {workplace_match.group(0).lower()}")
+        elif weak_depict_match and weak_match:
+            score += 15
+            _add_signal(f"Title depicts ambiguous role: {weak_match.group(0).lower()}")
+        elif weak_match:
+            score += 10
+            _add_signal(f"Title mentions ambiguous role: {weak_match.group(0).lower()}")
 
-    # 3. Visual alt-text & description scoring
+    # 3. Visual alt-text & description scoring (no double-counting of the same matched term)
     has_desc_depict = False
     if clean_visual:
         phrase_match = _DESC_DEPICT_PHRASE_RE.search(clean_visual)
         if phrase_match:
             has_desc_depict = True
-            score += 40
-            _add_signal(f"Visual depiction: {phrase_match.group('term').lower()}")
+            matched_phrase_term = phrase_match.group("term").lower()
+            other_strong: List[str] = []
+            for m in _WORKER_TERM_RE.finditer(clean_visual):
+                term = m.group(0).lower()
+                if term != matched_phrase_term and term not in other_strong:
+                    other_strong.append(term)
+                    break
+            if other_strong:
+                score += 34
+                _add_signal(f"Visual depiction: {matched_phrase_term} (+{other_strong[0]})")
+            else:
+                score += 28
+                _add_signal(f"Visual depiction: {matched_phrase_term}")
+        else:
+            weak_phrase_match = _DESC_WEAK_DEPICT_PHRASE_RE.search(clean_visual)
+            distinct_terms: List[str] = []
+            for match in _WORKER_TERM_RE.finditer(clean_visual):
+                term = match.group(0).lower()
+                if term not in distinct_terms:
+                    distinct_terms.append(term)
+                if len(distinct_terms) >= 2:
+                    break
 
-        distinct_terms: List[str] = []
-        for match in _WORKER_TERM_RE.finditer(clean_visual):
-            term = match.group(0).lower()
-            if term not in distinct_terms:
-                distinct_terms.append(term)
-            if len(distinct_terms) >= 2:
-                break
-
-        if distinct_terms:
-            score += 22 if len(distinct_terms) == 1 else 34
-            _add_signal(f"Catalog text: {distinct_terms[0]}")
-        elif not phrase_match:
-            wp_match = _WORKPLACE_TERM_RE.search(clean_visual)
-            if wp_match:
+            if weak_phrase_match and not distinct_terms:
                 score += 15
-                _add_signal(f"Workplace reference: {wp_match.group(0).lower()}")
+                _add_signal(f"Visual depiction (weak): {weak_phrase_match.group('term').lower()}")
+            elif distinct_terms:
+                score += 15 if len(distinct_terms) == 1 else 22
+                _add_signal(f"Catalog text: {distinct_terms[0]}")
+            else:
+                wp_match = _WORKPLACE_TERM_RE.search(clean_visual)
+                if wp_match:
+                    score += 10
+                    _add_signal(f"Workplace reference: {wp_match.group(0).lower()}")
+                else:
+                    weak_text_match = _WEAK_TERM_RE.search(clean_visual)
+                    if weak_text_match:
+                        score += 6
+                        _add_signal(f"Ambiguous role text: {weak_text_match.group(0).lower()}")
 
-    # 4. Figurative / narrative medium bonus (only boosts items that already show worker relevance)
-    if score > 0:
-        medium_context = " ".join(p for p in (title_combined, raw_alt, raw_description) if p)
-        if _FIGURATIVE_MEDIUM_RE.search(medium_context):
-            score += 10
-            _add_signal("Figurative medium")
-
-    # 5. Explicit occupational inscription evidence (excludes simple "made by" stamps)
-    if raw_inscr and _OCCUPATIONAL_INSCRIPTION_RE.search(raw_inscr):
-        score += 15
-        _add_signal("Occupational inscription")
-
-    # 6. Plain physical tool / implement suppression
+    # Determine plain-tool signature before figurative medium bonus so tools/molds do not get boosted
     raw_title_plus_obj = " ".join(p for p in (raw_title, raw_object_name) if p).strip()
     is_single_tool_name = (
         raw_title.lower() in _GENERIC_SINGLE_TOOL_WORDS
         or raw_object_name.lower() in _GENERIC_SINGLE_TOOL_WORDS
     )
     looks_like_tool = bool(_PLAIN_TOOL_RE.search(raw_title_plus_obj) or is_single_tool_name)
-    has_figurative_title = bool(_FIGURATIVE_MEDIUM_RE.search(title_combined))
-    has_strong_depiction = bool(
-        matched_subject_tags or has_title_depict_worker or has_desc_depict or has_figurative_title
-    )
 
+    # 4. Figurative / narrative medium bonus (only boosts non-tool items that already show worker relevance)
+    if score > 0 and not looks_like_tool:
+        medium_context = " ".join(p for p in (title_combined, raw_alt, raw_description) if p)
+        if _FIGURATIVE_MEDIUM_RE.search(medium_context):
+            score += 8
+            _add_signal("Figurative medium")
+
+    # 5. Explicit occupational inscription evidence (excludes simple "made by" stamps)
+    if raw_inscr and _OCCUPATIONAL_INSCRIPTION_RE.search(raw_inscr):
+        score += 12
+        _add_signal("Occupational inscription")
+
+    # 6. Plain physical tool / implement & modern reproduction suppression
+    has_strong_depiction = bool(strong_subject_tags or has_title_depict_worker or has_desc_depict)
     is_plain_tool = False
     if looks_like_tool and not has_strong_depiction:
         is_plain_tool = True
         score = min(score, 20)
         signals = ["Plain tool/implement (no depicted worker)"] if score > 0 else []
+
+    is_modern_repro = False
+    repro_context = " ".join(p for p in (raw_title, raw_description) if p).strip()
+    if repro_context and _MODERN_REPRO_RE.search(repro_context):
+        is_modern_repro = True
+        if score > 0:
+            score = min(score, 15)
+            _add_signal("Modern copy/reproduction")
+
+    # 7. Image availability & metadata completeness modifier (only for genuine positive worker candidates)
+    if score > 0 and not is_plain_tool and not is_modern_repro:
+        if has_image is True:
+            score += 5
+            _add_signal("Has reference image")
+        elif has_image is False:
+            score -= 5
+            _add_signal("No image available")
+
+        if isinstance(filled_fields_count, int) and not isinstance(filled_fields_count, bool):
+            safe_filled = max(0, filled_fields_count)
+            if safe_filled >= 10:
+                score += 5
+                _add_signal("Rich catalog metadata")
+            elif safe_filled >= 6:
+                score += 2
+            elif safe_filled < 4:
+                score -= 3
+
+        score = max(1, score)
 
     final_score = max(0, min(100, int(score)))
     if final_score >= 65:
