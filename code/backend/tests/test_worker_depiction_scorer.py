@@ -132,17 +132,59 @@ class TestWorkerDepictionScorerNormal:
         # Assert
         assert queued == ["potter-1", "weaver-1", "smith-1", "potter-2", "smith-2"]
 
-    def test_workerSearchPresets_coverFiveDistinctDomainsAndContainValidDateRanges(self):
+    def test_workerSearchPresets_coverSixDistinctDomainsAndContainValidDateRanges(self):
         # Arrange / Act / Assert
-        assert len(WORKER_SEARCH_PRESETS) == 5
+        assert len(WORKER_SEARCH_PRESETS) == 6
         ids = [p["id"] for p in WORKER_SEARCH_PRESETS]
-        assert len(set(ids)) == 5
+        assert len(set(ids)) == 6
+        assert "european_multilingual" in ids
         for preset in WORKER_SEARCH_PRESETS:
             assert preset["keywords"]
             assert preset["keywords"] == sorted(preset["keywords"], key=lambda kw: (kw.lower(), kw))
             assert preset["recommended_date_start"] <= preset["recommended_date_end"]
             assert "craftsman" not in preset["name"].lower()
             assert "craftsman" not in preset["description"].lower()
+
+    def test_expandedKeywords_prioritizedMappedToAatAndScoredProperly(self):
+        # Arrange
+        new_keywords = [
+            "glass",
+            "dyer",
+            "quarryman",
+            "stonecutter",
+            "innkeeper",
+            "wet nurse",
+            "forgeron",
+            "schmied",
+            "pistor",
+            "töpfer",
+            "officina",
+        ]
+
+        # Act
+        prepared = prepare_worker_keywords(new_keywords, worker_focused=True)
+        aat_tags = expand_met_subject_tags(
+            ["stonecutter", "innkeeper", "forgeron", "schmied", "pistor", "töpfer"],
+            max_tags=12,
+        )
+        dyer_res = score_worker_depiction(
+            title="Wall painting showing a dyer in a fullery",
+            description="Roman fresco depicting a dyer working at vats.",
+        )
+        nurse_res = score_worker_depiction(
+            title="Terracotta figurine of a wet nurse",
+            description="Seated wet nurse holding an infant.",
+        )
+
+        # Assert
+        assert "glass" not in prepared
+        for kw in ("dyer", "quarryman", "stonecutter", "innkeeper", "wet nurse", "forgeron", "schmied", "pistor", "töpfer", "officina"):
+            assert kw in prepared
+        assert {"Sculptors", "Merchants", "Blacksmiths", "Bakers", "Pottery", "Working"}.issubset(set(aat_tags))
+        assert dyer_res.score >= 65
+        assert dyer_res.confidence == "high"
+        assert nurse_res.score >= 35
+        assert nurse_res.confidence in ("medium", "high")
 
     def test_scoreWorkerDepiction_multilingualEuropeanMuseumCatalogs_scoreMediumOrHigh(self):
         # Arrange

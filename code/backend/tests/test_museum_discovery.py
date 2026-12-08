@@ -730,20 +730,21 @@ class TestPersistentDiscoveryKeywords:
         saved = client.get("/admin/discovery/keywords").json()
         museums = client.get("/admin/discovery/museums").json()
 
-        # Assert: all 60 file terms + 2 curated extra defaults = 62 unique terms without leading commas
-        assert len(saved) == 62
-        assert len({k.lower() for k in saved}) == 62
+        # Assert: all 60 file terms + 2 curated extra + 33 expanded defaults = 95 unique terms without leading commas
+        assert len(saved) == 95
+        assert len({k.lower() for k in saved}) == 95
         assert all(not k.startswith(",") for k in saved)
         saved_lower = {k.lower() for k in saved}
         for term in file_terms:
             assert term.lower() in saved_lower
         assert "glass" in saved_lower
         assert "workshop" in saved_lower
-        assert len(museum_discovery_service.DEFAULT_KEYWORDS) == 62
+        assert {"dyer", "wet nurse", "forgeron", "sutor", "töpfer"}.issubset(saved_lower)
+        assert len(museum_discovery_service.DEFAULT_KEYWORDS) == 95
         assert saved == sorted(saved, key=lambda kw: (kw.lower(), kw))
         assert all(m["default_keywords"] == saved for m in museums)
 
-        # Assert search endpoint accepts all 62 keywords at once without 422
+        # Assert search endpoint accepts all 95 keywords at once without 422
         mock_get.return_value = _mock_response({"data": []})
         search_res = client.post("/admin/discovery/search", json={
             "museums": ["cma"],
@@ -2015,10 +2016,11 @@ class TestWorkerDepictionDiscoveryMode:
         # Assert
         assert res.status_code == 200
         presets = res.json()
-        assert len(presets) == 5
+        assert len(presets) == 6
         ids = {p["id"] for p in presets}
         assert "all_ancient_workers" in ids
         assert "artisans_workshops" in ids
+        assert "european_multilingual" in ids
         for p in presets:
             assert p["keywords"]
             assert p["recommended_date_start"] <= p["recommended_date_end"]
