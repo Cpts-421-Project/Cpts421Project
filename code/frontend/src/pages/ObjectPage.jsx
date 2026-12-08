@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
 import ImageLightbox from '../components/ImageLightbox';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { PLACEHOLDER_ARTIFACT_URL, handleArtifactImageError } from '../utils/imageFallback';
 
 const formatMeasurement = (val, unit) => {
     if (val === null || val === undefined || val === '') return 'N/A';
@@ -215,10 +216,7 @@ const ObjectPage = () => {
                                                     alt={`${object.object_type} - ${activeImage.view_type || 'View'}`}
                                                     className="w-full h-auto object-contain min-h-[300px] max-h-[460px] mx-auto"
                                                     referrerPolicy="no-referrer"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = '/placeholder-artifact.svg';
-                                                    }}
+                                                    onError={handleArtifactImageError}
                                                 />
                                             </button>
                                             <div className="flex items-center justify-between px-3 py-2 bg-white border-t border-gray-200 text-xs text-gray-600">
@@ -240,7 +238,7 @@ const ObjectPage = () => {
                                     ) : (
                                         <div className="p-6 text-center bg-gray-50 min-h-[260px] flex flex-col items-center justify-center space-y-2">
                                             <img
-                                                src="/placeholder-artifact.svg"
+                                                src={PLACEHOLDER_ARTIFACT_URL}
                                                 alt="Image pending upload"
                                                 className="w-40 h-28 object-contain opacity-90"
                                             />
@@ -271,14 +269,11 @@ const ObjectPage = () => {
                                                     }`}
                                                 >
                                                     <img
-                                                        src={img.file_url || '/placeholder-artifact.svg'}
+                                                        src={img.file_url || PLACEHOLDER_ARTIFACT_URL}
                                                         alt={`${object.object_type} ${img.db_identifier || idx + 1}`}
                                                         className="w-full h-16 object-cover bg-gray-100"
                                                         referrerPolicy="no-referrer"
-                                                        onError={(e) => {
-                                                            e.target.onerror = null;
-                                                            e.target.src = '/placeholder-artifact.svg';
-                                                        }}
+                                                        onError={handleArtifactImageError}
                                                     />
                                                     <div className={`px-2 py-1 text-[11px] leading-tight border-t ${
                                                         isSelected ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-100'

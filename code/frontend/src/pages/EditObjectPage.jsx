@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { PLACEHOLDER_ARTIFACT_URL, handleArtifactImageError } from '../utils/imageFallback';
 
 const toNumberOrNull = (val) => {
     if (val === '' || val === null || val === undefined) return null;
@@ -402,13 +403,10 @@ const EditObjectPage = () => {
                                     {existingImages.map((img, idx) => (
                                         <div key={img.id ?? idx} className="flex flex-col sm:flex-row gap-4 p-4 border border-gray-200 rounded-lg bg-gray-50 relative">
                                             <img
-                                                src={img.file_url || '/placeholder-artifact.svg'}
+                                                src={img.file_url || PLACEHOLDER_ARTIFACT_URL}
                                                 alt={`artifact ${idx + 1}`}
                                                 referrerPolicy="no-referrer"
-                                                onError={(e) => {
-                                                    e.target.onerror = null;
-                                                    e.target.src = '/placeholder-artifact.svg';
-                                                }}
+                                                onError={handleArtifactImageError}
                                                 className="h-24 w-24 object-cover rounded-lg border border-gray-200 shadow-2xs bg-white flex-shrink-0"
                                             />
                                             <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

@@ -144,14 +144,19 @@ def _normalize_image_url(url: Optional[str], inventory_number: Optional[str] = N
         return url
 
     if "britishmuseum.org" in url_lower:
+        is_legacy_bm = "/object/" in url_lower or "www.britishmuseum.org" in url_lower
         if inventory_number:
             safe_inv = "".join(c if c.isalnum() else "_" for c in str(inventory_number))
-            return f"/api/images/bm_{safe_inv}.jpg"
-        match = re.search(r"/object/([^/]+)", url)
-        if match:
-            safe_inv = "".join(c if c.isalnum() else "_" for c in match.group(1))
-            return f"/api/images/bm_{safe_inv}.jpg"
-        return "/api/images/bm_default.jpg"
+            local_name = f"bm_{safe_inv}.jpg"
+            if is_legacy_bm or _has_local_seed_image(local_name):
+                return f"/api/images/{local_name}"
+        elif is_legacy_bm:
+            match = re.search(r"/object/([^/]+)", url)
+            if match:
+                safe_inv = "".join(c if c.isalnum() else "_" for c in match.group(1))
+                return f"/api/images/bm_{safe_inv}.jpg"
+            return "/api/images/bm_default.jpg"
+        return url
 
     return url
 

@@ -72,7 +72,7 @@ from .museums import (
 )
 from .object_service import ObjectService
 from .rejection_service import RejectionService
-from .s3_service import download_and_store_image
+from .s3_service import download_and_store_image, is_bucket_url
 from .worker_depiction_scorer import WORKER_SEARCH_PRESETS
 
 MAX_SAVED_KEYWORDS = 200
@@ -476,6 +476,7 @@ class MuseumDiscoveryService:
                                     app_logger.warning(
                                         "Could not cache image into bucket for %s; preserving validated museum image URL",
                                         cand.inventory_number or db_obj.id,
+                                        extra={"url": img_in.file_url, "museum_id": cand.museum_id},
                                     )
                                     stored_url = img_in.file_url
                             elif is_safe_image_url(img_in.file_url):
@@ -654,44 +655,78 @@ class MuseumDiscoveryService:
             ),
         )
         missing_images = [img for img in sorted_images if not (img.file_url or "").strip()]
-        if sorted_images and not missing_images:
+        external_images = [
+            img for img in sorted_images
+            if (img.file_url or "").strip() and not is_bucket_url(img.file_url)
+        ]
+        if sorted_images and not missing_images and not external_images:
             return ObjectService(self.db).get_by_id(object_id)
 
-        recovered_urls, prefix = self._infer_recovery_urls(obj, sorted_images)
-        if recovered_urls:
-            storage_configured = bool(config.MINIO_ENDPOINT and config.MINIO_ACCESS_KEY)
-            final_urls: List[str] = []
-            for url in recovered_urls[:3]:
-                resolved_url = url
-                if storage_configured:
+        storage_configured = bool(config.MINIO_ENDPOINT and config.MINIO_ACCESS_KEY)
+        changed = False
+
+        if storage_configured and external_images:
+            for img in external_images:
+                if is_safe_image_url(img.file_url):
                     cached = download_and_store_image(
-                        url,
+                        img.file_url,
                         object_identifier=obj.inventory_number or obj.id,
-                        prefix=prefix,
+                        prefix="obj",
                     )
                     if cached:
-                        resolved_url = cached
-                    else:
-                        app_logger.warning(
-                            "Could not cache recovered image into bucket for object %s; preserving validated museum URL",
-                            obj.id,
-                        )
-                final_urls.append(resolved_url)
+                        img.file_url = cached
+                        changed = True
 
-            if missing_images:
-                for img, rec_url in zip(missing_images, final_urls):
-                    img.file_url = rec_url
-            elif not sorted_images:
-                for seq, rec_url in enumerate(final_urls, start=1):
-                    self.db.add(
-                        Image(
-                            object_id=obj.id,
-                            image_type="Colour photo",
-                            view_type="Front" if seq == 1 else f"View {seq}",
-                            image_sequence=seq,
-                            file_url=rec_url,
+        still_external = [
+            img for img in external_images
+            if not is_bucket_url(img.file_url)
+        ]
+
+        if missing_images or not sorted_images or still_external:
+            recovered_urls, prefix = self._infer_recovery_urls(obj, sorted_images)
+            if recovered_urls:
+                final_urls: List[str] = []
+                for url in recovered_urls[:3]:
+                    resolved_url = url
+                    if storage_configured:
+                        cached = download_and_store_image(
+                            url,
+                            object_identifier=obj.inventory_number or obj.id,
+                            prefix=prefix,
                         )
-                    )
+                        if cached:
+                            resolved_url = cached
+                        else:
+                            app_logger.warning(
+                                "Could not cache recovered image into bucket for object %s; preserving validated museum URL",
+                                obj.id,
+                                extra={"url": url},
+                            )
+                    final_urls.append(resolved_url)
+
+                if missing_images:
+                    for img, rec_url in zip(missing_images, final_urls):
+                        img.file_url = rec_url
+                        changed = True
+                elif not sorted_images:
+                    for seq, rec_url in enumerate(final_urls, start=1):
+                        self.db.add(
+                            Image(
+                                object_id=obj.id,
+                                image_type="Colour photo",
+                                view_type="Front" if seq == 1 else f"View {seq}",
+                                image_sequence=seq,
+                                file_url=rec_url,
+                            )
+                        )
+                    changed = True
+                elif still_external:
+                    for img, rec_url in zip(still_external, final_urls):
+                        if is_bucket_url(rec_url):
+                            img.file_url = rec_url
+                            changed = True
+
+        if changed:
             self.db.commit()
             self.db.expire_all()
 

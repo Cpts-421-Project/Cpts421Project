@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { handleArtifactImageError } from '../utils/imageFallback';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
@@ -289,10 +290,7 @@ const ImageLightbox = ({
                             transition: isDragging ? 'none' : 'transform 150ms ease-out',
                         }}
                         className="max-h-full max-w-full object-contain will-change-transform"
-                        onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = '/placeholder-artifact.svg';
-                        }}
+                        onError={handleArtifactImageError}
                     />
                 ) : (
                     <div className="text-center p-8 max-w-md space-y-2">

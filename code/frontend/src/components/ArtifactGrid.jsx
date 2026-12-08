@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { PLACEHOLDER_ARTIFACT_URL, handleArtifactImageError } from '../utils/imageFallback';
 
 const ArtifactCard = ({ artifact }) => {
     const firstValidImage = artifact.images?.find(
@@ -6,7 +7,7 @@ const ArtifactCard = ({ artifact }) => {
     );
     const thumbnail = firstValidImage
         ? firstValidImage.file_url
-        : '/placeholder-artifact.svg';
+        : PLACEHOLDER_ARTIFACT_URL;
     const geoLocation = artifact.findspot || artifact.production_location;
 
     return (
@@ -23,10 +24,7 @@ const ArtifactCard = ({ artifact }) => {
                         decoding="async"
                         className="w-full h-48 object-cover group-hover:opacity-90 transition-opacity"
                         referrerPolicy="no-referrer"
-                        onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = '/placeholder-artifact.svg';
-                        }}
+                        onError={handleArtifactImageError}
                     />
                 </div>
                 <div className="p-4 flex-1 flex flex-col">

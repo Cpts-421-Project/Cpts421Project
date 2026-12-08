@@ -59,20 +59,30 @@ class EdhEpigraphicAdapter(BaseMuseumAdapter):
     photo_url = "https://edh.ub.uni-heidelberg.de/data/api/foto/suche"
 
     @staticmethod
-    def _extract_photo_urls(raw_fotos: Any) -> List[str]:
+    def _upgrade_edh_http_url(url: str) -> str:
+        trimmed = url.strip()
+        if trimmed.lower().startswith("http://"):
+            from urllib.parse import urlparse
+            hostname = (urlparse(trimmed).hostname or "").lower()
+            if hostname in {"edh.ub.uni-heidelberg.de", "edh-www.adw.uni-heidelberg.de"}:
+                return re.sub(r"^http://", "https://", trimmed, count=1, flags=re.IGNORECASE)
+        return trimmed
+
+    @classmethod
+    def _extract_photo_urls(cls, raw_fotos: Any) -> List[str]:
         candidates: List[Optional[str]] = []
         if isinstance(raw_fotos, list):
             for entry in raw_fotos:
                 if isinstance(entry, str):
-                    candidates.append(entry)
+                    candidates.append(cls._upgrade_edh_http_url(entry))
                 elif isinstance(entry, dict):
                     for key in ("url", "uri", "foto_url", "image_url", "href", "src"):
                         val = entry.get(key)
                         if isinstance(val, str) and val.strip():
-                            candidates.append(val)
+                            candidates.append(cls._upgrade_edh_http_url(val))
                             break
         elif isinstance(raw_fotos, str):
-            candidates.append(raw_fotos)
+            candidates.append(cls._upgrade_edh_http_url(raw_fotos))
         return filter_unique_safe_urls(candidates, limit=3)
 
     def _fetch_photos_for_hd(self, hd_nr: str) -> List[str]:

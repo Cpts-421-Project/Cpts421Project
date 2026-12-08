@@ -2,10 +2,11 @@
  * Frontend tests for ArtifactGrid component.
  * Covers Normal, Edge, and Extraordinary cases per testing rules.
  */
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ArtifactGrid from '../components/ArtifactGrid';
+import { handleArtifactImageError, PLACEHOLDER_ARTIFACT_URL } from '../utils/imageFallback';
 
 // Helper to render within a Router context (required for Link components)
 const renderWithRouter = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
@@ -198,6 +199,70 @@ describe('ArtifactGrid', () => {
       );
 
       expect(screen.getByText('No artifacts found.')).toBeInTheDocument();
+    });
+  });
+
+  describe('Image Fallback & Flicker Guard', () => {
+    it('swapsBrokenImageToPlaceholderOnce_onNormalError', () => {
+      const artifacts = [
+        {
+          id: 77,
+          object_type: 'Roman Lamp',
+          date_display: 'c. 200 CE',
+          images: [{ file_url: '/api/images/missing_lamp.jpg' }],
+        },
+      ];
+
+      renderWithRouter(
+        <ArtifactGrid artifacts={artifacts} loading={false} error={null} />
+      );
+
+      const img = screen.getByAltText('Roman Lamp');
+      fireEvent.error(img);
+
+      expect(img.getAttribute('src')).toBe(PLACEHOLDER_ARTIFACT_URL);
+      expect(img.dataset.fallbackApplied).toBe('true');
+    });
+
+    it('doesNotReassignSrcOnRepeatedError_edgeNoFlickerLoop', () => {
+      const artifacts = [
+        {
+          id: 78,
+          object_type: 'Glass Flask',
+          date_display: 'c. 300 CE',
+          images: [{ file_url: '/api/images/broken_flask.jpg' }],
+        },
+      ];
+
+      renderWithRouter(
+        <ArtifactGrid artifacts={artifacts} loading={false} error={null} />
+      );
+
+      const img = screen.getByAltText('Glass Flask');
+      const protoDescriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      const srcAssignments = [];
+      Object.defineProperty(img, 'src', {
+        configurable: true,
+        get() {
+          return protoDescriptor.get.call(this);
+        },
+        set(val) {
+          srcAssignments.push(val);
+          return protoDescriptor.set.call(this, val);
+        },
+      });
+
+      fireEvent.error(img);
+      fireEvent.error(img);
+      fireEvent.error(img);
+
+      expect(srcAssignments).toEqual([PLACEHOLDER_ARTIFACT_URL]);
+    });
+
+    it('ignoresInvalidEvents_extraordinaryNullOrEmpty', () => {
+      expect(() => handleArtifactImageError(null)).not.toThrow();
+      expect(() => handleArtifactImageError(undefined)).not.toThrow();
+      expect(() => handleArtifactImageError({})).not.toThrow();
     });
   });
 });
