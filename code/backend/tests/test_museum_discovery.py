@@ -3266,3 +3266,565 @@ class TestMuseumImageLoadingAndRecoveryFixes:
         # Assert
         assert service_url == media_url
         assert schema_url == media_url
+
+
+class TestUncappedKeywordsAndLagDeferral:
+    """Normal, Edge, and Extraordinary tests for uncapped keyword reach and lag/429 deferral."""
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_workerMode_beyondFifteenKeywordsAndHighYieldKeyword_noArtificialCaps(self, mock_get, client):
+        # Arrange: 18 worker keywords (> old 15 cap); #1 yields 4 hits (> old per_kw_cap=3), #18 yields 1 hit
+        _login_admin(client)
+        keywords = [
+            "baker", "blacksmith", "brewer", "butcher", "carpenter", "cobbler",
+            "dyer", "farmer", "fisherman", "fuller", "glassblower", "goldsmith",
+            "herdsman", "innkeeper", "jeweler", "mason", "merchant", "weaver",
+        ]
+        queried_terms = []
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            kw = (params or {}).get("q", "")
+            queried_terms.append(kw)
+            if kw == "baker":
+                return _mock_response({
+                    "data": [
+                        {
+                            "id": 9100 + idx,
+                            "title": f"Relief depicting a baker #{idx}",
+                            "type": "Relief",
+                            "creation_date": "200 CE",
+                            "creation_date_earliest": 200,
+                            "creation_date_latest": 200,
+                            "accession_number": f"CMA-BK-{idx}",
+                            "images": {"web": {"url": f"https://openaccess-cdn.clevelandart.org/bk_{idx}.jpg"}},
+                            "url": f"https://www.clevelandart.org/art/{9100 + idx}",
+                        }
+                        for idx in range(4)
+                    ]
+                })
+            if kw == "weaver":
+                return _mock_response({
+                    "data": [{
+                        "id": 9200,
+                        "title": "Stele depicting a weaver at her loom",
+                        "type": "Relief",
+                        "creation_date": "250 CE",
+                        "creation_date_earliest": 250,
+                        "creation_date_latest": 250,
+                        "accession_number": "CMA-WV-1",
+                        "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/wv_1.jpg"}},
+                        "url": "https://www.clevelandart.org/art/9200",
+                    }]
+                })
+            return _mock_response({"data": []})
+
+        mock_get.side_effect = fake_get
+
+        # Act
+        res = client.post("/admin/discovery/search", json={
+            "museums": ["cma"],
+            "keywords": keywords,
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 10,
+            "search_mode": "worker_depictions",
+            "min_worker_score": 35,
+            "save_keywords": False,
+        })
+
+        # Assert: all 18 keywords queried (no [:15] cap) and all 4 baker hits kept (no per_kw_cap=3)
+        assert res.status_code == 200
+        data = res.json()
+        assert len(set(queried_terms)) == 18
+        assert "weaver" in queried_terms
+        assert data["total_new"] == 5
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_keywordLagDeferral_movesToNextKeywordOn429OrTimeoutAndRetriesLater(self, mock_get, client):
+        # Arrange: keyword #1 ("baker") returns HTTP 429 on first call, #2 ("potter") succeeds immediately,
+        # then #1 ("baker") is retried and succeeds.
+        _login_admin(client)
+        call_order = []
+        baker_calls = 0
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            nonlocal baker_calls
+            kw = (params or {}).get("q", "")
+            call_order.append(kw)
+            if kw == "baker":
+                baker_calls += 1
+                if baker_calls == 1:
+                    resp = _mock_response({"error": "rate limited"}, status_code=429)
+                    resp.headers = {"Retry-After": "0.5"}
+                    return resp
+                return _mock_response({
+                    "data": [{
+                        "id": 9301,
+                        "title": "Relief depicting a baker kneading dough",
+                        "type": "Relief",
+                        "creation_date": "200 CE",
+                        "creation_date_earliest": 200,
+                        "creation_date_latest": 200,
+                        "accession_number": "CMA-DEF-1",
+                        "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/def_1.jpg"}},
+                        "url": "https://www.clevelandart.org/art/9301",
+                    }]
+                })
+            if kw == "potter":
+                return _mock_response({
+                    "data": [{
+                        "id": 9302,
+                        "title": "Figurine of a potter at the wheel",
+                        "type": "Figurine",
+                        "creation_date": "300 CE",
+                        "creation_date_earliest": 300,
+                        "creation_date_latest": 300,
+                        "accession_number": "CMA-DEF-2",
+                        "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/def_2.jpg"}},
+                        "url": "https://www.clevelandart.org/art/9302",
+                    }]
+                })
+            return _mock_response({"data": []})
+
+        mock_get.side_effect = fake_get
+
+        # Act
+        with client.stream("POST", "/admin/discovery/search/stream", json={
+            "museums": ["cma"],
+            "keywords": ["baker", "potter"],
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 5,
+            "search_mode": "worker_depictions",
+            "min_worker_score": 35,
+            "save_keywords": False,
+        }) as res:
+            assert res.status_code == 200
+            events = [json.loads(line) for line in res.iter_lines() if line]
+
+        # Assert: baker ran first -> deferred -> potter ran before baker retry -> both collected
+        assert call_order == ["baker", "potter", "baker"]
+        deferred_events = [e for e in events if e["type"] == "keyword_deferred"]
+        assert len(deferred_events) == 1
+        assert deferred_events[0]["keyword"] == "baker"
+        complete_ev = events[-1]
+        assert complete_ev["type"] == "complete"
+        assert complete_ev["total_new"] == 2
+
+    @patch("src.services.museum_discovery_service.requests.post")
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_museumLagDeferral_defersThrottledMuseumRunsNextAndCirclesBack(self, mock_get, mock_post, client):
+        # Arrange: CMA returns 429 on first pass (both keyword tries), AIC succeeds immediately,
+        # then CMA is retried at museum level and succeeds.
+        _login_admin(client)
+        cma_calls = 0
+        museum_order = []
+
+        def fake_get(url, params=None, headers=None, timeout=10):
+            nonlocal cma_calls
+            museum_order.append("cma")
+            cma_calls += 1
+            if cma_calls <= 2:
+                resp = _mock_response({"error": "too many requests"}, status_code=429)
+                resp.headers = {"Retry-After": "0.5"}
+                return resp
+            return _mock_response({
+                "data": [{
+                    "id": 9401,
+                    "title": "Marble Relief Depicting a Shoemaker",
+                    "type": "Relief",
+                    "creation_date": "150 CE",
+                    "creation_date_earliest": 150,
+                    "creation_date_latest": 150,
+                    "accession_number": "CMA-MDEF-1",
+                    "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/mdef_1.jpg"}},
+                    "url": "https://www.clevelandart.org/art/9401",
+                }]
+            })
+
+        def fake_post(url, json=None, headers=None, timeout=10):
+            museum_order.append("aic")
+            return _mock_response({
+                "config": {"iiif_url": "https://www.artic.edu/iiif/2"},
+                "data": [{
+                    "id": 9402,
+                    "title": "Roman Lamp",
+                    "date_display": "200 CE",
+                    "date_start": 200,
+                    "date_end": 200,
+                    "main_reference_number": "AIC-MDEF-2",
+                    "image_id": "img-9402",
+                    "is_public_domain": True,
+                }],
+            })
+
+        mock_get.side_effect = fake_get
+        mock_post.side_effect = fake_post
+
+        # Act
+        with client.stream("POST", "/admin/discovery/search/stream", json={
+            "museums": ["cma", "aic"],
+            "keywords": ["shoemaker"],
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 5,
+            "save_keywords": False,
+        }) as res:
+            assert res.status_code == 200
+            events = [json.loads(line) for line in res.iter_lines() if line]
+
+        # Assert: CMA deferred -> AIC completed -> CMA retried and succeeded
+        assert museum_order == ["cma", "cma", "aic", "cma"]
+        deferred_museums = [e for e in events if e["type"] == "museum_deferred"]
+        assert len(deferred_museums) == 1
+        assert deferred_museums[0]["museum_id"] == "cma"
+        complete_ev = events[-1]
+        assert complete_ev["type"] == "complete"
+        assert complete_ev["total_new"] == 2
+        reports = {r["museum_id"]: r for r in complete_ev["result"]["museum_reports"]}
+        assert reports["cma"]["error"] is None
+        assert reports["cma"]["new_count"] == 1
+        assert reports["aic"]["new_count"] == 1
+
+    @patch("src.services.museum_discovery_service.requests.get")
+    def test_persistentTimeoutAfterDeferral_extraordinaryTerminatesCleanlyWithErrorReport(self, mock_get, client):
+        # Arrange: all calls persistently raise Timeout across keyword and museum retries
+        _login_admin(client)
+        mock_get.side_effect = requests.Timeout("Persistent upstream hang")
+
+        # Act
+        res = client.post("/admin/discovery/search", json={
+            "museums": ["cma"],
+            "keywords": ["potter"],
+            "date_start": 0,
+            "date_end": 899,
+            "limit_per_museum": 5,
+            "save_keywords": False,
+        })
+
+        # Assert: terminates cleanly without infinite loop and surfaces honest error
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total_new"] == 0
+        assert len(data["museum_reports"]) == 1
+        assert "Persistent upstream hang" in data["museum_reports"][0]["error"]
+
+
+class TestModularLibraryBaseAndRegistry:
+    """Normal, Edge, and Extraordinary tests for modular REST base classes, registry validation, and backend museum_id."""
+
+    def test_modularRestBaseClassesAndRegistry_normalDiscoveryScoringAndPendingMuseumId(self, client):
+        # Arrange
+        import re
+        from src.services.museums import (
+            ExistingArtifactIndex,
+            MuseumProvenanceRule,
+            PaginatedSearchLibraryAdapter,
+            RecordStub,
+            SearchPass,
+            TwoPhaseDetailLibraryAdapter,
+            build_candidate_images,
+            build_scored_candidate,
+            validate_library_registry,
+        )
+        from src.services.museums.provenance import (
+            extract_museum_provenance,
+            register_provenance_rule,
+            unregister_provenance_rule,
+        )
+
+        class DemoPaginatedAdapter(PaginatedSearchLibraryAdapter):
+            museum_id = "demo_pag"
+            museum_name = "Demo Paginated Digital Library"
+            present_location = "Demo Library, Athens"
+            description = "Single-pass demo adapter."
+            source_prefix = "DEMO"
+            api_domains = ("api.artic.edu",)
+            image_domains = ("www.artic.edu",)
+            provenance_rule = MuseumProvenanceRule(
+                museum_id="demo_pag",
+                url_patterns=(re.compile(r"demo\.library\.org/items/(\d+)", re.IGNORECASE),),
+                source_id_patterns=(re.compile(r"\bDEMO\s+(\d+)\b", re.IGNORECASE),),
+                location_substrings=("demo library",),
+            )
+
+            def _fetch_search_page(self, keyword, page, *, page_limit, date_start, date_end, location_terms, worker_focused):
+                if page > 0:
+                    return [], None
+                return [
+                    {
+                        "id": "101",
+                        "title": "Relief depicting a potter at the wheel",
+                        "date_start": 100,
+                        "date_end": 200,
+                        "url": "https://www.artic.edu/artworks/101",
+                        "image": "https://www.artic.edu/iiif/2/demo-101/full/843,/0/default.jpg",
+                    }
+                ], None
+
+            def _extract_page_identity(self, item, page_ctx):
+                return item["id"], item["id"]
+
+            def _extract_item_stub(self, item, rec_id, page_ctx):
+                return RecordStub(
+                    source_record_id=rec_id,
+                    item_start=item["date_start"],
+                    item_end=item["date_end"],
+                    inventory_number=f"DEMO-{rec_id}",
+                    external_url=item["url"],
+                    title=item["title"],
+                    date_display="100–200 CE",
+                )
+
+            def _build_candidate(self, item, stub, *, matched_kw, page_ctx):
+                imgs = build_candidate_images(
+                    [item["image"]],
+                    citation="Demo citation",
+                    source_prefix=self.source_prefix,
+                    record_id=stub.source_record_id,
+                )
+                return build_scored_candidate(
+                    self,
+                    source_record_id=stub.source_record_id,
+                    matched_keyword=matched_kw,
+                    object_type=stub.title,
+                    date_display=stub.date_display,
+                    item_start=stub.item_start,
+                    item_end=stub.item_end,
+                    images=imgs,
+                    inventory_number=stub.inventory_number,
+                    external_url=stub.external_url,
+                    tags=["potter", matched_kw],
+                )
+
+        class DemoTwoPhaseAdapter(TwoPhaseDetailLibraryAdapter):
+            museum_id = "demo_two"
+            museum_name = "Demo Two-Phase Archive"
+            present_location = "Demo Archive, Rome"
+            description = "Two-phase demo adapter."
+            source_prefix = "D2P"
+
+            def _build_search_passes(self, keywords, *, worker_focused):
+                return [SearchPass(terms=list(keywords), pass_config=None, interleave=False)]
+
+            def _fetch_id_page(self, term, page, *, page_limit, date_start, date_end, location_terms, pass_config):
+                return ["55"] if page == 0 else []
+
+            def _extract_search_hit(self, raw_hit):
+                return str(raw_hit), None, None
+
+            def _fetch_detail(self, rec_id, search_item):
+                return {
+                    "id": rec_id,
+                    "title": "Bronze figurine of a blacksmith",
+                    "start": 250,
+                    "end": 300,
+                    "img": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Smith_demo.jpg",
+                }, None
+
+            def _extract_detail_stub(self, detail, rec_id, search_item, detail_ctx):
+                return RecordStub(
+                    source_record_id=rec_id,
+                    item_start=detail["start"],
+                    item_end=detail["end"],
+                    inventory_number=f"D2P-{rec_id}",
+                    external_url="https://www.wikidata.org/wiki/Q55",
+                    title=detail["title"],
+                    date_display="250–300 CE",
+                )
+
+            def _build_detail_candidate(self, detail, stub, *, matched_kw, search_item, detail_ctx):
+                imgs = build_candidate_images(
+                    [detail["img"]],
+                    citation="Two-phase citation",
+                    source_prefix=self.source_prefix,
+                    record_id=stub.source_record_id,
+                )
+                return build_scored_candidate(
+                    self,
+                    source_record_id=stub.source_record_id,
+                    matched_keyword=matched_kw,
+                    object_type=stub.title,
+                    date_display=stub.date_display,
+                    item_start=stub.item_start,
+                    item_end=stub.item_end,
+                    images=imgs,
+                    inventory_number=stub.inventory_number,
+                    external_url=stub.external_url,
+                    tags=["blacksmith", matched_kw],
+                )
+
+        # Act 1: Live registry validation & custom base adapters
+        assert validate_library_registry() == []
+
+        db = TestingSessionLocal()
+        try:
+            idx = ExistingArtifactIndex(db)
+            pag_cands, pag_fetched, _, _, _ = DemoPaginatedAdapter().discover(
+                keywords=["potter"],
+                date_start=0,
+                date_end=899,
+                limit=5,
+                index=idx,
+                search_mode="worker_depictions",
+                min_worker_score=20,
+            )
+            two_cands, two_fetched, _, _, _ = DemoTwoPhaseAdapter().discover(
+                keywords=["blacksmith"],
+                date_start=0,
+                date_end=899,
+                limit=5,
+                index=idx,
+                search_mode="broad",
+            )
+
+            # Registering a new provenance rule preserves 'bm' last
+            register_provenance_rule(DemoPaginatedAdapter.provenance_rule)
+            assert extract_museum_provenance(external_url="https://demo.library.org/items/101") == ("demo_pag", "101")
+            assert extract_museum_provenance(external_url="https://www.wikidata.org/wiki/Q999") == ("bm", "Q999")
+
+            # Seed pending artifact for backend museum_id enrichment check
+            pending_obj = Object(
+                object_type="Pending Arachne Stele",
+                present_location="iDAI.objects Arachne (DAI)",
+                date_display="2nd century CE",
+                date_start=101,
+                date_end=200,
+                inventory_number="ARACHNE-888",
+                external_url="https://arachne.dainst.org/entity/888",
+                review_status="pending",
+            )
+            db.add(pending_obj)
+            db.commit()
+        finally:
+            unregister_provenance_rule("demo_pag")
+            db.close()
+
+        assert len(pag_cands) == 1
+        assert pag_fetched == 1
+        assert pag_cands[0]["images"][0]["source_identifier"] == "DEMO 101"
+        assert len(two_cands) == 1
+        assert two_fetched == 1
+        assert two_cands[0]["images"][0]["source_identifier"] == "D2P 55"
+
+        # Act 2: Pending endpoint exposes backend-resolved museum_id
+        _login_admin(client)
+        pending_res = client.get("/objects/pending")
+        assert pending_res.status_code == 200
+        pending_items = pending_res.json()
+        arachne_item = next(item for item in pending_items if item["inventory_number"] == "ARACHNE-888")
+        assert arachne_item["museum_id"] == "arachne"
+
+    def test_optionalApiKeyAndZeroCeDateBoundaries_edgeBehavior(self, monkeypatch):
+        # Arrange
+        from src.schemas import DiscoverySearchRequest
+        from src.services.museum_discovery_service import MuseumDiscoveryService
+        from src.services.museums import (
+            ADAPTERS,
+            BaseMuseumAdapter,
+            ExistingArtifactIndex,
+            build_candidate_images,
+            build_scored_candidate,
+            format_year_span,
+        )
+
+        class OptionalKeyDemoAdapter(BaseMuseumAdapter):
+            museum_id = "met"
+            museum_name = "Optional Key Library"
+            present_location = "Optional Key Library"
+            description = "Requires optional env key."
+            api_key_env_var = "TEST_OPTIONAL_LIBRARY_KEY"
+
+            def discover(self, *args, **kwargs):
+                return [], 0, 0, 0, 0
+
+        # Edge 1: Year 0 CE and BCE formatting
+        assert format_year_span(0, 0) == "0 CE"
+        assert format_year_span(-50, 0) == "50 BCE–0 CE"
+        assert format_year_span(None, None) == "Unknown"
+
+        imgs = build_candidate_images(
+            ["https://images.metmuseum.org/zero_ce.jpg"],
+            citation="Zero CE citation",
+            source_prefix="ZERO",
+            record_id="1",
+        )
+        zero_cand = build_scored_candidate(
+            OptionalKeyDemoAdapter(),
+            source_record_id="1",
+            matched_keyword="potter",
+            object_type="Potter Figurine",
+            date_display=format_year_span(0, 0),
+            item_start=0,
+            item_end=0,
+            images=imgs,
+            inventory_number="ZERO-1",
+            external_url="https://www.metmuseum.org/art/collection/search/1",
+        )
+        assert zero_cand["date_start"] == 0
+        assert zero_cand["date_end"] == 0
+        assert zero_cand["date_display"] == "0 CE"
+
+        # Edge 2: Optional API key unset hides museum from list_museums, setting env enables it
+        original_met = ADAPTERS["met"]
+        monkeypatch.setitem(ADAPTERS, "met", OptionalKeyDemoAdapter())
+        monkeypatch.delenv("TEST_OPTIONAL_LIBRARY_KEY", raising=False)
+        db = TestingSessionLocal()
+        try:
+            svc = MuseumDiscoveryService(db)
+            unconfigured_ids = {m["id"] for m in svc.list_museums()}
+            assert "met" not in unconfigured_ids
+
+            # Extraordinary: querying unconfigured museum returns clean error without crashing
+            idx = ExistingArtifactIndex(db)
+            req = DiscoverySearchRequest(
+                museums=["met"],
+                keywords=["potter"],
+                date_start=0,
+                date_end=899,
+                limit_per_museum=5,
+                save_keywords=False,
+            )
+            res = svc.discover_with_index(req, idx)
+            assert res["total_new"] == 0
+            assert "missing TEST_OPTIONAL_LIBRARY_KEY" in res["museum_reports"][0]["error"]
+
+            monkeypatch.setenv("TEST_OPTIONAL_LIBRARY_KEY", "configured-test-value")
+            configured_ids = {m["id"] for m in svc.list_museums()}
+            assert "met" in configured_ids
+        finally:
+            ADAPTERS["met"] = original_met
+            db.close()
+
+    def test_validateLibraryRegistry_extraordinaryDetectsMissingAllowlistDomainAndProvenance(self):
+        # Arrange
+        from src.services.museums import ADAPTERS, BaseMuseumAdapter, validate_library_registry
+        from src.services.museums.provenance import get_provenance_rules, register_provenance_rule, unregister_provenance_rule
+
+        class BrokenDomainAdapter(BaseMuseumAdapter):
+            museum_id = "edh"
+            museum_name = "Broken Domain Adapter"
+            present_location = "Broken Location"
+            description = "Missing SSRF domain & provenance."
+            api_domains = ("unlisted.example.org",)
+            image_domains = ("unlisted-img.example.org",)
+
+            def discover(self, *args, **kwargs):
+                return [], 0, 0, 0, 0
+
+        original_edh = ADAPTERS["edh"]
+        original_edh_rule = next(r for r in get_provenance_rules() if r.museum_id == "edh")
+        try:
+            ADAPTERS["edh"] = BrokenDomainAdapter()
+            unregister_provenance_rule("edh")
+
+            # Act
+            errors = validate_library_registry()
+        finally:
+            ADAPTERS["edh"] = original_edh
+            register_provenance_rule(original_edh_rule)
+
+        # Assert
+        assert any("unlisted.example.org" in err for err in errors)
+        assert any("unlisted-img.example.org" in err for err in errors)
+        assert any("no provenance rule" in err for err in errors)

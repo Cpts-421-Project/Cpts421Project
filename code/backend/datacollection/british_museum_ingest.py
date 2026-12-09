@@ -17,6 +17,7 @@ from .s3_utils import download_and_upload_to_minio
 from .ingestion_utils import (
     reset_sequences,
     get_or_create_source,
+    load_keywords,
     retro_cache_existing_images,
     create_object_safe,
     add_image_to_object,
@@ -220,9 +221,7 @@ def ingest_data():
     """Main ingestion pipeline for British Museum artifacts."""
     logger.info("Loading database and reading keywords...")
 
-    keywords_path = os.path.join(os.path.dirname(__file__), "keywords")
-    with open(keywords_path, "r") as f:
-        queries = [line.strip() for line in f if line.strip()]
+    queries = load_keywords(os.path.join(os.path.dirname(__file__), "keywords"))
 
     db = SessionLocal()
     driver = None

@@ -187,10 +187,17 @@ _RULE_INDEX: Dict[str, int] = {
 
 
 def register_provenance_rule(rule: MuseumProvenanceRule) -> None:
-    """Register or replace a museum provenance matching rule idempotently."""
+    """Register or replace a museum provenance matching rule idempotently (keeping 'bm' last)."""
     existing_idx = _RULE_INDEX.get(rule.museum_id)
     if existing_idx is not None:
         _PROVENANCE_RULES[existing_idx] = rule
+        return
+    if rule.museum_id != "bm" and "bm" in _RULE_INDEX:
+        bm_idx = _RULE_INDEX["bm"]
+        _PROVENANCE_RULES.insert(bm_idx, rule)
+        _RULE_INDEX.clear()
+        for idx, item in enumerate(_PROVENANCE_RULES):
+            _RULE_INDEX[item.museum_id] = idx
     else:
         _RULE_INDEX[rule.museum_id] = len(_PROVENANCE_RULES)
         _PROVENANCE_RULES.append(rule)

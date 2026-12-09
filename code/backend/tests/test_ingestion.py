@@ -295,3 +295,29 @@ class TestIngestionRejectionFiltering:
         assert not any(url.endswith("/555001") for url in fetched_urls)
         mock_retro.assert_not_called()
 
+
+class TestLoadKeywords:
+    """Normal, Edge, and Extraordinary tests for shared datacollection.ingestion_utils.load_keywords."""
+
+    def test_loadKeywords_normalAndEdge_stripsWhitespaceAndSkipsBlankLines(self, tmp_path):
+        # Arrange
+        from datacollection.ingestion_utils import load_keywords
+
+        kw_file = tmp_path / "keywords"
+        kw_file.write_text("  potter \n\n  \nweaver\n", encoding="utf-8")
+
+        # Act
+        result = load_keywords(str(kw_file))
+
+        # Assert
+        assert result == ["potter", "weaver"]
+
+    def test_loadKeywords_extraordinaryMissingFile_returnsEmptyList(self, tmp_path):
+        # Arrange
+        from datacollection.ingestion_utils import load_keywords
+
+        missing = tmp_path / "does_not_exist"
+
+        # Act & Assert
+        assert load_keywords(str(missing)) == []
+

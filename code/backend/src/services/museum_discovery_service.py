@@ -7,6 +7,8 @@ imported records in the pending Review Queue.
 from __future__ import annotations
 
 import threading
+import time
+from collections import deque
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests  # Retained for module-level test patching and shared HTTP session usage
@@ -33,6 +35,7 @@ from .museums import (
     DEFAULT_KEYWORDS,
     DEFAULT_LIMIT_PER_MUSEUM,
     FILLED_FIELD_KEYS,
+    MAX_DEFERRED_WAIT_SECONDS,
     MAX_PAGES_PER_KEYWORD,
     PREDEFINED_MUSEUMS,
     RECOVERY_ADAPTER_ORDER,
@@ -50,6 +53,7 @@ from .museums import (
     MannMuseumAdapter,
     MetMuseumAdapter,
     ProgressCallback,
+    TransientApiLagError,
     VamMuseumAdapter,
     VaticanMuseumAdapter,
     WikidataCollectionAdapter,
@@ -66,6 +70,7 @@ from .museums import (
     _sanitize_https_url,
     count_filled_fields,
     filter_unique_safe_urls,
+    get_recovery_adapter_order,
     infer_completeness,
     infer_coordinates,
     strip_html,
@@ -184,9 +189,13 @@ class MuseumDiscoveryService:
         return True
 
     def list_museums(self) -> List[Dict[str, Any]]:
-        """Return predefined museum specifications with persisted discovery keywords."""
+        """Return configured predefined museum specifications with persisted discovery keywords."""
         saved_keywords = self.get_saved_keywords()
-        return [{**museum, "default_keywords": list(saved_keywords)} for museum in PREDEFINED_MUSEUMS]
+        return [
+            {**adapter.to_museum_spec(), "default_keywords": list(saved_keywords)}
+            for adapter in ADAPTERS.values()
+            if adapter.is_configured()
+        ]
 
     @staticmethod
     def list_presets() -> List[Dict[str, Any]]:
@@ -236,9 +245,38 @@ class MuseumDiscoveryService:
             "message": f"Starting discovery across {total_museums} museum(s)...{location_suffix}",
         })
 
-        for museum_idx, museum_id in enumerate(request.museums, start=1):
+        museum_queue = deque(
+            (museum_idx, museum_id, 0, 0.0)
+            for museum_idx, museum_id in enumerate(request.museums, start=1)
+        )
+        while museum_queue:
             if cancel_event and cancel_event.is_set():
                 break
+
+            now = time.monotonic()
+            ready_pos: Optional[int] = None
+            earliest_not_before = museum_queue[0][3]
+            for pos, entry in enumerate(museum_queue):
+                if entry[3] <= now:
+                    ready_pos = pos
+                    break
+                if entry[3] < earliest_not_before:
+                    earliest_not_before = entry[3]
+
+            if ready_pos is None:
+                wait_seconds = min(max(0.0, earliest_not_before - now), MAX_DEFERRED_WAIT_SECONDS)
+                if wait_seconds > 0:
+                    if cancel_event is not None:
+                        if cancel_event.wait(wait_seconds):
+                            break
+                    else:
+                        time.sleep(wait_seconds)
+                ready_pos = 0
+
+            if ready_pos > 0:
+                museum_queue.rotate(-ready_pos)
+            museum_idx, museum_id, attempts, _not_before = museum_queue.popleft()
+
             adapter = ADAPTERS[museum_id]
             _emit_progress(progress_callback, {
                 "type": "museum_started",
@@ -247,9 +285,44 @@ class MuseumDiscoveryService:
                 "museum_index": museum_idx,
                 "total_museums": total_museums,
                 "total_keywords": len(request.keywords),
-                "message": f"Connecting to {adapter.museum_name} ({museum_idx}/{total_museums})...",
+                "message": (
+                    f"Retrying {adapter.museum_name} ({museum_idx}/{total_museums})..."
+                    if attempts > 0
+                    else f"Connecting to {adapter.museum_name} ({museum_idx}/{total_museums})..."
+                ),
             })
             try:
+                if not adapter.is_configured():
+                    err_msg = (
+                        f"{adapter.museum_name} is not configured "
+                        f"(missing {adapter.api_key_env_var})."
+                    )
+                    reports.append({
+                        "museum_id": museum_id,
+                        "museum_name": adapter.museum_name,
+                        "fetched_count": 0,
+                        "new_count": 0,
+                        "duplicates_skipped": 0,
+                        "rejected_skipped": 0,
+                        "filtered_non_worker": 0,
+                        "error": err_msg,
+                    })
+                    _emit_progress(progress_callback, {
+                        "type": "museum_completed",
+                        "museum_id": museum_id,
+                        "museum_name": adapter.museum_name,
+                        "museum_index": museum_idx,
+                        "total_museums": total_museums,
+                        "fetched_count": 0,
+                        "new_count": 0,
+                        "duplicates_skipped": 0,
+                        "rejected_skipped": 0,
+                        "filtered_non_worker": 0,
+                        "error": err_msg,
+                        "message": err_msg,
+                    })
+                    continue
+
                 found, fetched, dupes, rejected, filtered_non_worker = adapter.discover(
                     keywords=request.keywords,
                     date_start=request.date_start,
@@ -292,6 +365,51 @@ class MuseumDiscoveryService:
                         f"{adapter.museum_name}: finished — {len(found)} new, "
                         f"{dupes} previously rejected ({fetched} checked)"
                     ),
+                })
+            except TransientApiLagError as exc:
+                if attempts == 0:
+                    _emit_progress(progress_callback, {
+                        "type": "museum_deferred",
+                        "museum_id": museum_id,
+                        "museum_name": adapter.museum_name,
+                        "museum_index": museum_idx,
+                        "total_museums": total_museums,
+                        "retry_after": exc.retry_after,
+                        "message": f"{adapter.museum_name} is lagging or rate-limited — moving to next museum and retrying later...",
+                    })
+                    museum_queue.append((museum_idx, museum_id, 1, time.monotonic() + exc.retry_after))
+                    continue
+
+                app_logger.warning(
+                    "Museum discovery failed for %s after retry: %s",
+                    museum_id,
+                    exc,
+                    exc_info=True,
+                )
+                err_msg = f"Failed querying {adapter.museum_name}: {exc}"
+                reports.append({
+                    "museum_id": museum_id,
+                    "museum_name": adapter.museum_name,
+                    "fetched_count": 0,
+                    "new_count": 0,
+                    "duplicates_skipped": 0,
+                    "rejected_skipped": 0,
+                    "filtered_non_worker": 0,
+                    "error": err_msg,
+                })
+                _emit_progress(progress_callback, {
+                    "type": "museum_completed",
+                    "museum_id": museum_id,
+                    "museum_name": adapter.museum_name,
+                    "museum_index": museum_idx,
+                    "total_museums": total_museums,
+                    "fetched_count": 0,
+                    "new_count": 0,
+                    "duplicates_skipped": 0,
+                    "rejected_skipped": 0,
+                    "filtered_non_worker": 0,
+                    "error": err_msg,
+                    "message": err_msg,
                 })
             except Exception as exc:
                 app_logger.warning(
@@ -620,8 +738,9 @@ class MuseumDiscoveryService:
             for img in sorted_images
             if (img.source_identifier or "").strip()
         ]
-        ordered_keys = [k for k in RECOVERY_ADAPTER_ORDER if k in ADAPTERS] + [
-            k for k in ADAPTERS if k not in RECOVERY_ADAPTER_ORDER
+        recovery_order = get_recovery_adapter_order()
+        ordered_keys = [k for k in recovery_order if k in ADAPTERS] + [
+            k for k in ADAPTERS if k not in recovery_order
         ]
         for key in ordered_keys:
             recovered = ADAPTERS[key].recover_images(obj, source_ids)

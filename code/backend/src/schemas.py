@@ -1,7 +1,7 @@
 import re
 from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from typing import Any, List, Optional, Literal
+from typing import Any, List, Optional, Literal, Tuple, get_args
 from .auth import validate_password_strength
 from .services.s3_service import normalize_bucket_url_to_proxy
 from .url_validator import is_safe_image_url
@@ -219,6 +219,7 @@ class CatalogSummaryResponse(BaseModel):
 class ObjectDetailResponse(ObjectBase):
     id: int
     review_status: str = "pending"
+    museum_id: Optional[str] = None
     images: List[ImageResponse]
     bibliography: List[str]
     assembled_caption: str = ""
@@ -243,6 +244,7 @@ MuseumKey = Literal[
     "edh",
     "arachne",
 ]
+MUSEUM_KEYS: Tuple[str, ...] = get_args(MuseumKey)
 DiscoverySearchMode = Literal["worker_depictions", "broad"]
 WorkerConfidence = Literal["high", "medium", "low", "none"]
 

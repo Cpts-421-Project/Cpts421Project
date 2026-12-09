@@ -4,65 +4,59 @@ Epigraphic Database Heidelberg (EDH) Open Data Repository JSON API adapter.
 from __future__ import annotations
 
 import re
-import threading
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlparse
 
 from ...logger import app_logger
 from ...schemas import MuseumKey
-from ...url_validator import is_safe_image_url
 from .base import (
-    MAX_PAGES_PER_KEYWORD,
-    BaseMuseumAdapter,
-    ExistingArtifactIndex,
-    ProgressCallback,
-    _apply_worker_score,
     _clean_text,
     _coerce_float,
     _coerce_int,
-    _dates_overlap,
-    _emit_progress,
-    _finalize_candidate,
-    _finalize_ranked_pool,
-    _matches_location,
-    _parse_location_terms,
     _request_json,
+    build_candidate_images,
+    build_scored_candidate,
     filter_unique_safe_urls,
+    format_dimensions_cm,
+    format_year_span,
     infer_completeness,
     strip_html,
 )
-from ..worker_depiction_scorer import prepare_worker_keywords
+from .provenance import MuseumProvenanceRule, _EDH_INV_RE, _EDH_SRC_RE, _EDH_URL_RE
+from .rest_bases import PaginatedSearchLibraryAdapter, RecordStub
 
 
 def _format_edh_date_display(item_start: Optional[int], item_end: Optional[int]) -> str:
-    if item_start is None and item_end is None:
-        return "Unknown"
-    start = item_start if item_start is not None else item_end
-    end = item_end if item_end is not None else item_start
-    assert start is not None and end is not None
-    if start == end:
-        return f"{abs(start)} BCE" if start < 0 else f"{start} CE"
-    if start < 0 and end < 0:
-        return f"{abs(start)}–{abs(end)} BCE"
-    if start < 0 <= end:
-        return f"{abs(start)} BCE–{end} CE"
-    return f"{start}–{end} CE"
+    return format_year_span(item_start, item_end)
 
 
-class EdhEpigraphicAdapter(BaseMuseumAdapter):
+class EdhEpigraphicAdapter(PaginatedSearchLibraryAdapter):
     """Adapter for the Epigraphic Database Heidelberg (EDH) Open Data API."""
 
     museum_id: MuseumKey = "edh"
     museum_name = "Epigraphic Database Heidelberg"
     present_location = "Epigraphic Database Heidelberg (EDH)"
     description = "EDH Open Data API (CC BY-SA 4.0 Roman and Late Antique inscriptions with photos and dating)."
+    source_prefix = "EDH"
+    api_domains = ("edh.ub.uni-heidelberg.de",)
+    image_domains = ("edh.ub.uni-heidelberg.de", "edh-www.adw.uni-heidelberg.de")
+    recovery_priority = 50
+    provenance_rule = MuseumProvenanceRule(
+        museum_id="edh",
+        url_patterns=(_EDH_URL_RE,),
+        source_id_patterns=(_EDH_SRC_RE,),
+        inventory_patterns=(_EDH_INV_RE,),
+        uppercase_source_id=True,
+        location_substrings=("epigraphic database heidelberg",),
+    )
     search_url = "https://edh.ub.uni-heidelberg.de/data/api/inschrift/suche"
     photo_url = "https://edh.ub.uni-heidelberg.de/data/api/foto/suche"
+    start_page = 0
 
     @staticmethod
     def _upgrade_edh_http_url(url: str) -> str:
         trimmed = url.strip()
         if trimmed.lower().startswith("http://"):
-            from urllib.parse import urlparse
             hostname = (urlparse(trimmed).hostname or "").lower()
             if hostname in {"edh.ub.uni-heidelberg.de", "edh-www.adw.uni-heidelberg.de"}:
                 return re.sub(r"^http://", "https://", trimmed, count=1, flags=re.IGNORECASE)
@@ -101,212 +95,88 @@ class EdhEpigraphicAdapter(BaseMuseumAdapter):
         raw_items = data.get("items") or data.get("fotos") or data.get("data") or []
         return self._extract_photo_urls(raw_items)
 
-    def discover(
+    def _fetch_search_page(
         self,
-        keywords: List[str],
+        keyword: str,
+        page: int,
+        *,
+        page_limit: int,
         date_start: int,
         date_end: int,
-        limit: int,
-        index: ExistingArtifactIndex,
-        progress_callback: Optional[ProgressCallback] = None,
-        cancel_event: Optional[threading.Event] = None,
-        search_mode: str = "broad",
-        min_worker_score: int = 35,
-        location: Optional[str] = None,
-    ) -> Tuple[List[Dict[str, Any]], int, int, int, int]:
-        candidates: List[Dict[str, Any]] = []
-        pool: List[Dict[str, Any]] = []
-        fetched_count = 0
-        duplicates_skipped = 0
-        rejected_skipped = 0
-        filtered_non_worker = 0
-        worker_focused = search_mode == "worker_depictions"
-        location_terms = _parse_location_terms(location)
-        search_keywords = (
-            prepare_worker_keywords(keywords, worker_focused=True)[:15]
-            if worker_focused
-            else list(keywords)
-        )
-        pool_cap = min(limit * 3, 45) if worker_focused else limit
-        per_kw_cap = max(3, limit) if (worker_focused and len(search_keywords) > 1) else pool_cap
-        page_limit = min(limit * 2, 25)
-        total_keywords = len(search_keywords)
-        evaluated_ids: Set[str] = set()
+        location_terms: List[str],
+        worker_focused: bool,
+    ) -> Tuple[Sequence[Any], Any]:
+        data = _request_json(
+            "GET",
+            self.search_url,
+            params={
+                "atext1": keyword,
+                "dat_jahr_a": date_start,
+                "dat_jahr_e": date_end,
+                "limit": page_limit,
+                "offset": page * page_limit,
+            },
+            timeout=10,
+            defer_on_lag=True,
+        ) or {}
+        return data.get("items") or [], None
 
-        for kw_idx, kw in enumerate(search_keywords, start=1):
-            if cancel_event and cancel_event.is_set():
-                break
-            if (len(pool) if worker_focused else len(candidates)) >= pool_cap:
-                break
-            _emit_progress(progress_callback, {
-                "type": "keyword_searching",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "keyword": kw,
-                "keyword_index": kw_idx,
-                "total_keywords": total_keywords,
-                "fetched_count": fetched_count,
-                "new_count": len(pool) if worker_focused else len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f'{self.museum_name}: searching "{kw}" ({kw_idx}/{total_keywords})',
-            })
-            seen_page_ids: Set[str] = set()
-            kw_added = 0
-            for page in range(MAX_PAGES_PER_KEYWORD):
-                if cancel_event and cancel_event.is_set():
-                    break
-                if (len(pool) if worker_focused else len(candidates)) >= pool_cap or (worker_focused and kw_added >= per_kw_cap):
-                    break
-                data = _request_json(
-                    "GET",
-                    self.search_url,
-                    params={
-                        "atext1": kw,
-                        "dat_jahr_a": date_start,
-                        "dat_jahr_e": date_end,
-                        "limit": page_limit,
-                        "offset": page * page_limit,
-                    },
-                    timeout=10,
-                ) or {}
-                items = data.get("items") or []
-                unseen_on_page = 0
-                for item in items:
-                    if cancel_event and cancel_event.is_set():
-                        break
-                    if (len(pool) if worker_focused else len(candidates)) >= pool_cap or (worker_focused and kw_added >= per_kw_cap):
-                        break
-                    if not isinstance(item, dict):
-                        continue
-                    hd_nr = _clean_text(item.get("hd_nr") or item.get("id"), max_len=100)
-                    if not hd_nr:
-                        continue
-                    if hd_nr in seen_page_ids or (worker_focused and hd_nr in evaluated_ids):
-                        continue
-                    seen_page_ids.add(hd_nr)
-                    if worker_focused:
-                        evaluated_ids.add(hd_nr)
-                    unseen_on_page += 1
-                    fetched_count += 1
-
-                    item_start = _coerce_int(item.get("not_before") if item.get("not_before") is not None else item.get("dat_jahr_a"))
-                    item_end = _coerce_int(item.get("not_after") if item.get("not_after") is not None else item.get("dat_jahr_e"))
-                    if not _dates_overlap(item_start, item_end, date_start, date_end):
-                        continue
-
-                    ext_url = f"https://edh.ub.uni-heidelberg.de/edh/inschrift/{hd_nr}"
-                    monument_type = _clean_text(item.get("type_of_monument") or item.get("denkmaltyp"))
-                    inscr_type = _clean_text(item.get("type_of_inscription") or item.get("inschriftgattung"))
-                    title = (
-                        _clean_text(item.get("title"))
-                        or (f"{monument_type} ({inscr_type})" if monument_type and inscr_type else monument_type or inscr_type)
-                        or f"Inscription {hd_nr}"
-                    )
-                    date_disp = _clean_text(item.get("date_display"), max_len=255) or _format_edh_date_display(item_start, item_end)
-                    pres_loc = _clean_text(item.get("repository") or item.get("aufbewahrung"), max_len=255) or self.present_location
-
-                    reason = index.match_reason(
-                        museum_id=self.museum_id,
-                        inventory_number=hd_nr,
-                        source_record_id=hd_nr,
-                        external_url=ext_url,
-                        object_type=title,
-                        present_location=pres_loc,
-                        date_display=date_disp,
-                    )
-                    if reason is not None:
-                        duplicates_skipped += 1
-                        if reason == "rejected":
-                            rejected_skipped += 1
-                        continue
-
-                    photo_urls = self._extract_photo_urls(item.get("fotos"))
-                    if not photo_urls:
-                        photo_urls = self._fetch_photos_for_hd(hd_nr)
-                    if not photo_urls:
-                        continue
-
-                    parsed = self._parse_record(
-                        item=item,
-                        hd_nr=hd_nr,
-                        title=title,
-                        date_disp=date_disp,
-                        item_start=item_start,
-                        item_end=item_end,
-                        pres_loc=pres_loc,
-                        matched_kw=kw,
-                        ext_url=ext_url,
-                        photo_urls=photo_urls,
-                    )
-                    if location_terms and not _matches_location(parsed, location):
-                        continue
-
-                    if worker_focused:
-                        if parsed.get("worker_relevance_score", 0) < min_worker_score:
-                            filtered_non_worker += 1
-                            continue
-                        pool.append(parsed)
-                        kw_added += 1
-                        continue
-
-                    index.register(
-                        museum_id=self.museum_id,
-                        inventory_number=parsed.get("inventory_number"),
-                        source_record_id=hd_nr,
-                        external_url=parsed.get("external_url"),
-                        object_type=parsed.get("object_type"),
-                        present_location=parsed.get("present_location"),
-                        date_display=parsed.get("date_display"),
-                    )
-                    candidates.append(parsed)
-                    _emit_progress(progress_callback, {
-                        "type": "candidate_found",
-                        "museum_id": self.museum_id,
-                        "museum_name": self.museum_name,
-                        "object_type": parsed["object_type"],
-                        "matched_keyword": kw,
-                        "fetched_count": fetched_count,
-                        "new_count": len(candidates),
-                        "duplicates_skipped": duplicates_skipped,
-                        "rejected_skipped": rejected_skipped,
-                        "filtered_non_worker": filtered_non_worker,
-                        "message": f'Found "{parsed["object_type"]}" at {self.museum_name}',
-                    })
-                if len(items) < page_limit or unseen_on_page == 0:
-                    break
-
-        if worker_focused:
-            candidates = _finalize_ranked_pool(
-                pool,
-                limit=limit,
-                index=index,
-                progress_callback=progress_callback,
-                museum_id=self.museum_id,
-                museum_name=self.museum_name,
-                fetched_count=fetched_count,
-                duplicates_skipped=duplicates_skipped,
-                rejected_skipped=rejected_skipped,
-                filtered_non_worker=filtered_non_worker,
-            )
-
-        return candidates, fetched_count, duplicates_skipped, rejected_skipped, filtered_non_worker
-
-    def _parse_record(
+    def _extract_page_identity(
         self,
+        item: Any,
+        page_ctx: Any,
+    ) -> Optional[Tuple[str, str]]:
+        if not isinstance(item, dict):
+            return None
+        hd_nr = _clean_text(item.get("hd_nr") or item.get("id"), max_len=100)
+        if not hd_nr:
+            return None
+        return hd_nr, hd_nr
+
+    def _extract_item_stub(
+        self,
+        item: Any,
+        rec_id: str,
+        page_ctx: Any,
+    ) -> RecordStub:
+        item_start = _coerce_int(item.get("not_before") if item.get("not_before") is not None else item.get("dat_jahr_a"))
+        item_end = _coerce_int(item.get("not_after") if item.get("not_after") is not None else item.get("dat_jahr_e"))
+        ext_url = f"https://edh.ub.uni-heidelberg.de/edh/inschrift/{rec_id}"
+        monument_type = _clean_text(item.get("type_of_monument") or item.get("denkmaltyp"))
+        inscr_type = _clean_text(item.get("type_of_inscription") or item.get("inschriftgattung"))
+        title = (
+            _clean_text(item.get("title"))
+            or (f"{monument_type} ({inscr_type})" if monument_type and inscr_type else monument_type or inscr_type)
+            or f"Inscription {rec_id}"
+        )
+        date_disp = _clean_text(item.get("date_display"), max_len=255) or _format_edh_date_display(item_start, item_end)
+        pres_loc = _clean_text(item.get("repository") or item.get("aufbewahrung"), max_len=255) or self.present_location
+        return RecordStub(
+            source_record_id=rec_id,
+            item_start=item_start,
+            item_end=item_end,
+            inventory_number=rec_id,
+            external_url=ext_url,
+            title=title,
+            date_display=date_disp,
+            present_location=pres_loc,
+        )
+
+    def _build_candidate(
+        self,
+        item: Any,
+        stub: RecordStub,
         *,
-        item: Dict[str, Any],
-        hd_nr: str,
-        title: str,
-        date_disp: str,
-        item_start: Optional[int],
-        item_end: Optional[int],
-        pres_loc: str,
         matched_kw: str,
-        ext_url: str,
-        photo_urls: List[str],
-    ) -> Dict[str, Any]:
+        page_ctx: Any,
+    ) -> Optional[Dict[str, Any]]:
+        hd_nr = stub.source_record_id
+        photo_urls = self._extract_photo_urls(item.get("fotos"))
+        if not photo_urls:
+            photo_urls = self._fetch_photos_for_hd(hd_nr)
+        if not photo_urls:
+            return None
+
         material = _clean_text(item.get("material"), max_len=255)
         findspot_parts = [
             _clean_text(item.get(k))
@@ -322,14 +192,7 @@ class EdhEpigraphicAdapter(BaseMuseumAdapter):
         height = _coerce_float(item.get("height"))
         width = _coerce_float(item.get("width"))
         depth = _coerce_float(item.get("depth"))
-        dim_parts = []
-        if height is not None:
-            dim_parts.append(f"H. {height:g} cm")
-        if width is not None:
-            dim_parts.append(f"W. {width:g} cm")
-        if depth is not None:
-            dim_parts.append(f"D. {depth:g} cm")
-        dimensions_display = _clean_text(", ".join(dim_parts), max_len=255)
+        dimensions_display = format_dimensions_cm(height, width, depth)
 
         lat = _coerce_float(item.get("latitude"), digits=6)
         lon = _coerce_float(item.get("longitude"), digits=6)
@@ -340,22 +203,18 @@ class EdhEpigraphicAdapter(BaseMuseumAdapter):
                 lon = _coerce_float(coords[1], digits=6)
 
         citation = (
-            f'Epigraphic Database Heidelberg (EDH). "{title}" ({hd_nr}). '
-            f"{date_disp}. {material or 'Unknown medium'}. {ext_url}"
+            f'Epigraphic Database Heidelberg (EDH). "{stub.title}" ({hd_nr}). '
+            f"{stub.date_display}. {material or 'Unknown medium'}. {stub.external_url}"
         ).strip()
 
-        images = [
-            {
-                "file_url": url,
-                "image_type": "Colour photo",
-                "view_type": "Front" if seq == 1 else f"View {seq}",
-                "image_sequence": seq,
-                "source_identifier": f"EDH {hd_nr}" if seq == 1 else f"EDH {hd_nr} (alt {seq})",
-                "source_citation": citation,
-            }
-            for seq, url in enumerate(photo_urls, start=1)
-            if is_safe_image_url(url)
-        ]
+        images = build_candidate_images(
+            photo_urls,
+            citation=citation,
+            source_prefix=self.source_prefix,
+            record_id=hd_nr,
+        )
+        if not images:
+            return None
 
         raw_lit = item.get("literature")
         if isinstance(raw_lit, list):
@@ -371,47 +230,37 @@ class EdhEpigraphicAdapter(BaseMuseumAdapter):
             ) if p
         ]
         description = ". ".join(desc_parts) if desc_parts else None
-
         tags: List[Optional[str]] = [monument_type, inscr_type, province, material, matched_kw]
-        resolved_start = item_start if item_start is not None else (item_end if item_end is not None else 0)
-        resolved_end = item_end if item_end is not None else (item_start if item_start is not None else 0)
 
-        candidate = _finalize_candidate({
-            "museum_id": self.museum_id,
-            "museum_name": self.museum_name,
-            "source_record_id": hd_nr,
-            "matched_keyword": matched_kw,
-            "object_type": title[:255],
-            "material": material,
-            "findspot": findspot,
-            "production_location": province,
-            "present_location": pres_loc,
-            "latitude": lat,
-            "longitude": lon,
-            "inventory_number": hd_nr,
-            "description": description,
-            "date_display": date_disp,
-            "date_start": resolved_start,
-            "date_end": resolved_end,
-            "date_basis": _clean_text(item.get("date_basis") or "Epigraphic dating"),
-            "width": width,
-            "height": height,
-            "depth": depth,
-            "unit": "cm",
-            "dimensions_display": dimensions_display,
-            "weight": None,
-            "completeness": infer_completeness(title, description, transcription),
-            "inscription_present": True if transcription else None,
-            "inscription_1": transcription,
-            "inscription_2": None,
-            "object_group": inscr_type or monument_type,
-            "publications": publications,
-            "external_url": ext_url,
-            "tags": tags,
-            "images": images,
-        })
-        return _apply_worker_score(
-            candidate,
+        return build_scored_candidate(
+            self,
+            source_record_id=hd_nr,
+            matched_keyword=matched_kw,
+            object_type=stub.title,
+            date_display=stub.date_display,
+            item_start=stub.item_start,
+            item_end=stub.item_end,
+            images=images,
+            inventory_number=stub.inventory_number,
+            material=material,
+            findspot=findspot,
+            production_location=province,
+            present_location=stub.present_location,
+            latitude=lat,
+            longitude=lon,
+            description=description,
+            date_basis=_clean_text(item.get("date_basis") or "Epigraphic dating"),
+            width=width,
+            height=height,
+            depth=depth,
+            dimensions_display=dimensions_display,
+            completeness=infer_completeness(stub.title, description, transcription),
+            inscription_present=True if transcription else None,
+            inscription_1=transcription,
+            object_group=inscr_type or monument_type,
+            publications=publications,
+            external_url=stub.external_url,
+            tags=tags,
             subject_tags=[monument_type, inscr_type],
             object_name=monument_type,
             extra_description=commentary,

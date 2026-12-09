@@ -5,6 +5,13 @@ Declarative Wave 1 museum adapters powered by Wikidata Linked Open Data
 from __future__ import annotations
 
 from ...schemas import MuseumKey
+from .provenance import (
+    _ASHM_URL_RE,
+    _CAP_URL_RE,
+    _LOUVRE_URL_RE,
+    _MANN_URL_RE,
+    _VAT_URL_RE,
+)
 from .wikidata_base import WikidataCollectionAdapter
 
 
@@ -18,6 +25,9 @@ class MannMuseumAdapter(WikidataCollectionAdapter):
     collection_qids = ("Q637248",)
     source_prefix = "MANN"
     preferred_url_domains = ("mann-napoli.it",)
+    provenance_url_patterns = (_MANN_URL_RE,)
+    location_substrings = ("archeologico nazionale di napoli",)
+    recovery_priority = 70
 
 
 class VaticanMuseumAdapter(WikidataCollectionAdapter):
@@ -30,6 +40,9 @@ class VaticanMuseumAdapter(WikidataCollectionAdapter):
     collection_qids = ("Q182955",)
     source_prefix = "VAT"
     preferred_url_domains = ("museivaticani.va", "vatican.va")
+    provenance_url_patterns = (_VAT_URL_RE,)
+    location_substrings = ("vatican museums", "musei vaticani")
+    recovery_priority = 80
 
 
 class LouvreMuseumAdapter(WikidataCollectionAdapter):
@@ -42,6 +55,9 @@ class LouvreMuseumAdapter(WikidataCollectionAdapter):
     collection_qids = ("Q19675",)
     source_prefix = "LOUVRE"
     preferred_url_domains = ("collections.louvre.fr", "louvre.fr")
+    provenance_url_patterns = (_LOUVRE_URL_RE,)
+    location_substrings = ("louvre",)
+    recovery_priority = 90
 
 
 class AshmoleanMuseumAdapter(WikidataCollectionAdapter):
@@ -54,6 +70,9 @@ class AshmoleanMuseumAdapter(WikidataCollectionAdapter):
     collection_qids = ("Q636400",)
     source_prefix = "ASHM"
     preferred_url_domains = ("collections.ashmolean.org", "ashmolean.org")
+    provenance_url_patterns = (_ASHM_URL_RE,)
+    location_substrings = ("ashmolean",)
+    recovery_priority = 100
 
 
 class CapitolineMuseumAdapter(WikidataCollectionAdapter):
@@ -66,3 +85,6 @@ class CapitolineMuseumAdapter(WikidataCollectionAdapter):
     collection_qids = ("Q333906",)
     source_prefix = "CAP"
     preferred_url_domains = ("museicapitolini.org",)
+    provenance_url_patterns = (_CAP_URL_RE,)
+    location_substrings = ("capitoline", "musei capitolini")
+    recovery_priority = 110

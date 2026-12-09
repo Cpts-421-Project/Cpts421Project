@@ -3,17 +3,64 @@ Shared ingestion utilities used by both MET and British Museum ingestion scripts
 Extracted to eliminate duplication (MAINT-03).
 """
 import logging
-from typing import Optional
+import os
+from typing import List, Optional
 
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from src.models import Object, Image, Tag, Source
+from src.services.rejection_service import RejectionService
 from .s3_utils import download_and_upload_to_minio
 from .cache_utils import is_locally_cached
 
 logger = logging.getLogger(__name__)
+
+
+def load_keywords(keywords_path: Optional[str] = None) -> List[str]:
+    """Load non-empty search keywords from a newline-delimited file."""
+    resolved_path = keywords_path or os.path.join(os.path.dirname(__file__), "keywords")
+    try:
+        with open(resolved_path, "r", encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+    except FileNotFoundError:
+        logger.warning("Could not find %s, falling back to empty list.", resolved_path)
+        return []
+
+
+def is_object_rejected_or_tombstoned(
+    db: Session,
+    rejection_service: RejectionService,
+    *,
+    museum_id: str,
+    source_record_id: Optional[str] = None,
+    inventory_number: Optional[str] = None,
+    external_url: Optional[str] = None,
+    object_type: Optional[str] = None,
+    present_location: Optional[str] = None,
+    date_display: Optional[str] = None,
+) -> bool:
+    """Return True if an artifact is tombstoned in `rejected_artifacts` or marked rejected in `objects`."""
+    if rejection_service.is_rejected(
+        museum_id=museum_id,
+        source_record_id=source_record_id,
+        inventory_number=inventory_number,
+        external_url=external_url,
+        object_type=object_type,
+        present_location=present_location,
+        date_display=date_display,
+    ):
+        return True
+    if inventory_number:
+        existing_rejected = (
+            db.query(Object.id)
+            .filter(Object.inventory_number == inventory_number, Object.review_status == "rejected")
+            .first()
+        )
+        if existing_rejected is not None:
+            return True
+    return False
 
 
 def reset_sequences(db: Session) -> None:

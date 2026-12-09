@@ -4,33 +4,25 @@ iDAI.objects Arachne (German Archaeological Institute) REST API adapter.
 from __future__ import annotations
 
 import re
-import threading
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ...logger import app_logger
 from ...schemas import MuseumKey
-from ...url_validator import is_safe_image_url
+from ..worker_depiction_scorer import prepare_worker_keywords
 from .base import (
-    MAX_PAGES_PER_KEYWORD,
-    BaseMuseumAdapter,
-    ExistingArtifactIndex,
-    ProgressCallback,
-    _apply_worker_score,
     _clean_text,
     _coerce_float,
     _coerce_int,
-    _dates_overlap,
-    _emit_progress,
-    _finalize_candidate,
-    _finalize_ranked_pool,
-    _matches_location,
-    _parse_location_terms,
     _request_json,
+    build_candidate_images,
+    build_scored_candidate,
     filter_unique_safe_urls,
+    format_year_span,
     infer_completeness,
     strip_html,
 )
-from ..worker_depiction_scorer import prepare_worker_keywords
+from .provenance import MuseumProvenanceRule, _ARACHNE_INV_RE, _ARACHNE_SRC_RE, _ARACHNE_URL_RE
+from .rest_bases import RecordStub, SearchPass, TwoPhaseDetailLibraryAdapter
 
 _GERMAN_CENTURY_RE = re.compile(
     r"(\d+)\.\s*Jh\.?\s*(v\.\s*Chr\.|n\.\s*Chr\.|BC|BCE|AD|CE)?",
@@ -96,16 +88,28 @@ def _parse_text_date_span(text: Optional[str]) -> Tuple[Optional[int], Optional[
     return None, None, None
 
 
-class ArachneMuseumAdapter(BaseMuseumAdapter):
+class ArachneMuseumAdapter(TwoPhaseDetailLibraryAdapter):
     """Adapter for the iDAI.objects Arachne REST API."""
 
     museum_id: MuseumKey = "arachne"
     museum_name = "iDAI.objects Arachne"
     present_location = "iDAI.objects Arachne (DAI)"
     description = "German Archaeological Institute REST API (ancient Mediterranean sculptures, reliefs, and artifacts)."
+    source_prefix = "Arachne"
+    api_domains = ("arachne.dainst.org",)
+    image_domains = ("arachne.dainst.org",)
+    recovery_priority = 60
+    provenance_rule = MuseumProvenanceRule(
+        museum_id="arachne",
+        url_patterns=(_ARACHNE_URL_RE,),
+        source_id_patterns=(_ARACHNE_SRC_RE,),
+        inventory_patterns=(_ARACHNE_INV_RE,),
+        location_substrings=("idai.objects arachne", "arachne"),
+    )
     search_url = "https://arachne.dainst.org/data/search"
     entity_url = "https://arachne.dainst.org/data/entity"
     image_base_url = "https://arachne.dainst.org/data/image"
+    start_page = 0
 
     @staticmethod
     def _extract_dates(detail: Dict[str, Any], subtitle: Optional[str]) -> Tuple[Optional[int], Optional[int], str]:
@@ -122,14 +126,7 @@ class ArachneMuseumAdapter(BaseMuseumAdapter):
                 if s > e:
                     s, e = e, s
                 if not label:
-                    if s == e:
-                        label = f"{abs(s)} BCE" if s < 0 else f"{s} CE"
-                    elif s < 0 and e < 0:
-                        label = f"{abs(s)}–{abs(e)} BCE"
-                    elif s < 0 <= e:
-                        label = f"{abs(s)} BCE–{e} CE"
-                    else:
-                        label = f"{s}–{e} CE"
+                    label = format_year_span(s, e)
                 return s, e, label
             if label:
                 ps, pe, _ = _parse_text_date_span(label)
@@ -198,254 +195,127 @@ class ArachneMuseumAdapter(BaseMuseumAdapter):
             if thumb_id:
                 image_ids.append(thumb_id)
 
-        images: List[Dict[str, Any]] = []
-        for seq, img_id in enumerate(image_ids, start=1):
-            img_url = f"{self.image_base_url}/{img_id}"
-            if not is_safe_image_url(img_url):
-                continue
-            images.append({
-                "file_url": img_url,
-                "image_type": "Colour photo",
-                "view_type": "Front" if seq == 1 else f"View {seq}",
-                "image_sequence": len(images) + 1,
-                "source_identifier": f"Arachne {entity_id} / {img_id}",
-                "source_citation": citation,
-            })
-        return images
+        raw_entries = [
+            (f"{self.image_base_url}/{img_id}", f"Arachne {entity_id} / {img_id}")
+            for img_id in image_ids
+        ]
+        return build_candidate_images(raw_entries, citation=citation)
 
-    def discover(
+    def _build_search_passes(
         self,
         keywords: List[str],
-        date_start: int,
-        date_end: int,
-        limit: int,
-        index: ExistingArtifactIndex,
-        progress_callback: Optional[ProgressCallback] = None,
-        cancel_event: Optional[threading.Event] = None,
-        search_mode: str = "broad",
-        min_worker_score: int = 35,
-        location: Optional[str] = None,
-    ) -> Tuple[List[Dict[str, Any]], int, int, int, int]:
-        candidates: List[Dict[str, Any]] = []
-        pool: List[Dict[str, Any]] = []
-        fetched_count = 0
-        duplicates_skipped = 0
-        rejected_skipped = 0
-        filtered_non_worker = 0
-        worker_focused = search_mode == "worker_depictions"
-        location_terms = _parse_location_terms(location)
+        *,
+        worker_focused: bool,
+    ) -> List[SearchPass]:
         search_keywords = (
-            prepare_worker_keywords(keywords, worker_focused=True)[:12]
+            prepare_worker_keywords(keywords, worker_focused=True)
             if worker_focused
             else list(keywords)
         )
-        detail_cap = min(limit * 4, 40) if worker_focused else min(limit * 3, 30)
-        page_limit = min(limit * 2, 25)
-        total_keywords = len(search_keywords)
+        return [SearchPass(terms=search_keywords, pass_config=None, interleave=False)]
 
-        queued: List[Tuple[str, Dict[str, Any], str]] = []
-        seen_ids: Set[str] = set()
-
-        for kw_idx, kw in enumerate(search_keywords, start=1):
-            if cancel_event and cancel_event.is_set():
-                break
-            if len(queued) >= detail_cap:
-                break
-            _emit_progress(progress_callback, {
-                "type": "keyword_searching",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "keyword": kw,
-                "keyword_index": kw_idx,
-                "total_keywords": total_keywords,
-                "fetched_count": fetched_count,
-                "new_count": len(pool) if worker_focused else len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f'{self.museum_name}: searching "{kw}" ({kw_idx}/{total_keywords})',
-            })
-            for page in range(MAX_PAGES_PER_KEYWORD):
-                stop_kw = False
-                if cancel_event and cancel_event.is_set():
-                    break
-                if len(queued) >= detail_cap:
-                    break
-                data = _request_json(
-                    "GET",
-                    self.search_url,
-                    params={"q": kw, "limit": page_limit, "offset": page * page_limit},
-                    timeout=10,
-                ) or {}
-                entities = data.get("entities") or []
-                unseen_on_page = 0
-                for ent in entities:
-                    if not isinstance(ent, dict):
-                        continue
-                    ent_id = _clean_text(ent.get("entityId") or ent.get("id"))
-                    if not ent_id or ent_id in seen_ids:
-                        continue
-                    unseen_on_page += 1
-                    seen_ids.add(ent_id)
-                    reason = index.match_reason(
-                        museum_id=self.museum_id,
-                        source_record_id=ent_id,
-                    )
-                    if reason is not None:
-                        fetched_count += 1
-                        duplicates_skipped += 1
-                        if reason == "rejected":
-                            rejected_skipped += 1
-                        continue
-                    queued.append((ent_id, ent, kw))
-                    if len(queued) >= detail_cap:
-                        stop_kw = True
-                        break
-                if stop_kw or len(entities) < page_limit or unseen_on_page == 0:
-                    break
-
-        detail_total = len(queued)
-        pool_cap = min(limit * 2, detail_cap) if worker_focused else limit
-        for detail_idx, (ent_id, search_item, matched_kw) in enumerate(queued, start=1):
-            if cancel_event and cancel_event.is_set():
-                break
-            if (len(pool) if worker_focused else len(candidates)) >= pool_cap:
-                break
-            _emit_progress(progress_callback, {
-                "type": "detail_fetching",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "detail_index": detail_idx,
-                "detail_total": detail_total,
-                "fetched_count": fetched_count,
-                "new_count": len(pool) if worker_focused else len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f"{self.museum_name}: inspecting record {detail_idx} of {detail_total}...",
-            })
-            detail = _request_json("GET", f"{self.entity_url}/{ent_id}", timeout=8, allow_404=True)
-            if not detail or not isinstance(detail, dict):
-                continue
-            fetched_count += 1
-
-            subtitle = _clean_text(detail.get("subtitle") or search_item.get("subtitle"))
-            item_start, item_end, date_disp = self._extract_dates(detail, subtitle)
-            if not _dates_overlap(item_start, item_end, date_start, date_end):
-                continue
-
-            title = (
-                _clean_text(detail.get("title") or search_item.get("title"))
-                or _clean_text(detail.get("type") or search_item.get("type"))
-                or f"Arachne Object {ent_id}"
-            )
-            inv = (
-                _clean_text(detail.get("inventoryNumber") or self._extract_section_text(detail, "Inventarnummer", "Inventory Number"), max_len=100)
-                or f"ARACHNE-{ent_id}"[:100]
-            )
-            ext_url = f"https://arachne.dainst.org/entity/{ent_id}"
-            pres_loc = (
-                _clean_text(detail.get("repository") or self._extract_section_text(detail, "Aufbewahrungsort", "Repository"), max_len=255)
-                or self.present_location
-            )
-
-            reason = index.match_reason(
-                museum_id=self.museum_id,
-                inventory_number=inv,
-                source_record_id=ent_id,
-                external_url=ext_url,
-                object_type=title,
-                present_location=pres_loc,
-                date_display=date_disp,
-            )
-            if reason is not None:
-                duplicates_skipped += 1
-                if reason == "rejected":
-                    rejected_skipped += 1
-                continue
-
-            parsed = self._parse_record(
-                detail=detail,
-                search_item=search_item,
-                ent_id=ent_id,
-                inv=inv,
-                title=title,
-                subtitle=subtitle,
-                date_disp=date_disp,
-                item_start=item_start,
-                item_end=item_end,
-                pres_loc=pres_loc,
-                matched_kw=matched_kw,
-                ext_url=ext_url,
-            )
-            if not parsed["images"]:
-                continue
-            if location_terms and not _matches_location(parsed, location):
-                continue
-
-            if worker_focused:
-                if parsed.get("worker_relevance_score", 0) < min_worker_score:
-                    filtered_non_worker += 1
-                    continue
-                pool.append(parsed)
-                continue
-
-            index.register(
-                museum_id=self.museum_id,
-                inventory_number=parsed.get("inventory_number"),
-                source_record_id=ent_id,
-                external_url=parsed.get("external_url"),
-                object_type=parsed.get("object_type"),
-                present_location=parsed.get("present_location"),
-                date_display=parsed.get("date_display"),
-            )
-            candidates.append(parsed)
-            _emit_progress(progress_callback, {
-                "type": "candidate_found",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "object_type": parsed["object_type"],
-                "matched_keyword": matched_kw,
-                "fetched_count": fetched_count,
-                "new_count": len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f'Found "{parsed["object_type"]}" at {self.museum_name}',
-            })
-
-        if worker_focused:
-            candidates = _finalize_ranked_pool(
-                pool,
-                limit=limit,
-                index=index,
-                progress_callback=progress_callback,
-                museum_id=self.museum_id,
-                museum_name=self.museum_name,
-                fetched_count=fetched_count,
-                duplicates_skipped=duplicates_skipped,
-                rejected_skipped=rejected_skipped,
-                filtered_non_worker=filtered_non_worker,
-            )
-
-        return candidates, fetched_count, duplicates_skipped, rejected_skipped, filtered_non_worker
-
-    def _parse_record(
+    def _fetch_id_page(
         self,
+        term: str,
+        page: int,
         *,
-        detail: Dict[str, Any],
-        search_item: Dict[str, Any],
-        ent_id: str,
-        inv: str,
-        title: str,
-        subtitle: Optional[str],
-        date_disp: str,
-        item_start: Optional[int],
-        item_end: Optional[int],
-        pres_loc: str,
+        page_limit: int,
+        date_start: int,
+        date_end: int,
+        location_terms: List[str],
+        pass_config: Any,
+    ) -> Sequence[Any]:
+        data = _request_json(
+            "GET",
+            self.search_url,
+            params={"q": term, "limit": page_limit, "offset": page * page_limit},
+            timeout=10,
+            defer_on_lag=True,
+        ) or {}
+        return data.get("entities") or []
+
+    def _extract_search_hit(
+        self,
+        raw_hit: Any,
+    ) -> Optional[Tuple[str, Any, Optional[str]]]:
+        if not isinstance(raw_hit, dict):
+            return None
+        ent_id = _clean_text(raw_hit.get("entityId") or raw_hit.get("id"))
+        if not ent_id:
+            return None
+        return ent_id, raw_hit, None
+
+    def _fetch_detail(
+        self,
+        rec_id: str,
+        search_item: Any,
+    ) -> Optional[Tuple[Any, Any]]:
+        detail = _request_json(
+            "GET",
+            f"{self.entity_url}/{rec_id}",
+            timeout=8,
+            allow_404=True,
+            defer_on_lag=True,
+        )
+        if not detail or not isinstance(detail, dict):
+            return None
+        subtitle = _clean_text(detail.get("subtitle") or (search_item or {}).get("subtitle"))
+        return detail, subtitle
+
+    def _extract_detail_stub(
+        self,
+        detail: Any,
+        rec_id: str,
+        search_item: Any,
+        detail_ctx: Any,
+    ) -> RecordStub:
+        subtitle = detail_ctx
+        item_start, item_end, date_disp = self._extract_dates(detail, subtitle)
+        search_dict = search_item if isinstance(search_item, dict) else {}
+        title = (
+            _clean_text(detail.get("title") or search_dict.get("title"))
+            or _clean_text(detail.get("type") or search_dict.get("type"))
+            or f"Arachne Object {rec_id}"
+        )
+        inv = (
+            _clean_text(
+                detail.get("inventoryNumber")
+                or self._extract_section_text(detail, "Inventarnummer", "Inventory Number"),
+                max_len=100,
+            )
+            or f"ARACHNE-{rec_id}"[:100]
+        )
+        ext_url = f"https://arachne.dainst.org/entity/{rec_id}"
+        pres_loc = (
+            _clean_text(
+                detail.get("repository")
+                or self._extract_section_text(detail, "Aufbewahrungsort", "Repository"),
+                max_len=255,
+            )
+            or self.present_location
+        )
+        return RecordStub(
+            source_record_id=rec_id,
+            item_start=item_start,
+            item_end=item_end,
+            inventory_number=inv,
+            external_url=ext_url,
+            title=title,
+            date_display=date_disp,
+            present_location=pres_loc,
+        )
+
+    def _build_detail_candidate(
+        self,
+        detail: Any,
+        stub: RecordStub,
+        *,
         matched_kw: str,
-        ext_url: str,
-    ) -> Dict[str, Any]:
+        search_item: Any,
+        detail_ctx: Any,
+    ) -> Optional[Dict[str, Any]]:
+        subtitle = detail_ctx
+        search_dict = search_item if isinstance(search_item, dict) else {}
         material = _clean_text(
             detail.get("material") or self._extract_section_text(detail, "Material"),
             max_len=255,
@@ -489,56 +359,46 @@ class ArachneMuseumAdapter(BaseMuseumAdapter):
         description = ". ".join(dict.fromkeys(desc_parts)) or None
 
         citation = (
-            f'iDAI.objects Arachne. "{title}." {date_disp}. '
-            f"{material or 'Unknown medium'}. {ext_url}"
+            f'iDAI.objects Arachne. "{stub.title}." {stub.date_display}. '
+            f"{material or 'Unknown medium'}. {stub.external_url}"
         ).strip()
-        images = self._build_image_entries(detail, search_item, ent_id, citation)
+        images = self._build_image_entries(detail, search_dict, stub.source_record_id, citation)
+        if not images:
+            return None
 
-        obj_type_cat = _clean_text(detail.get("type") or search_item.get("type"), max_len=255)
+        obj_type_cat = _clean_text(detail.get("type") or search_dict.get("type"), max_len=255)
         tags: List[Optional[str]] = [obj_type_cat, material, matched_kw]
         for cat in detail.get("categories") or []:
             if isinstance(cat, str):
                 tags.append(cat)
 
-        resolved_start = item_start if item_start is not None else (item_end if item_end is not None else 0)
-        resolved_end = item_end if item_end is not None else (item_start if item_start is not None else 0)
-
-        candidate = _finalize_candidate({
-            "museum_id": self.museum_id,
-            "museum_name": self.museum_name,
-            "source_record_id": ent_id,
-            "matched_keyword": matched_kw,
-            "object_type": title[:255],
-            "material": material,
-            "findspot": findspot,
-            "production_location": findspot,
-            "present_location": pres_loc,
-            "latitude": lat,
-            "longitude": lon,
-            "inventory_number": inv,
-            "description": description,
-            "date_display": date_disp,
-            "date_start": resolved_start,
-            "date_end": resolved_end,
-            "date_basis": _clean_text(detail.get("dateBasis")),
-            "width": width,
-            "height": height,
-            "depth": depth,
-            "unit": "cm",
-            "dimensions_display": dimensions_display,
-            "weight": None,
-            "completeness": infer_completeness(title, description),
-            "inscription_present": None,
-            "inscription_1": None,
-            "inscription_2": None,
-            "object_group": obj_type_cat,
-            "publications": _clean_text(self._extract_section_text(detail, "Literatur", "Bibliography")),
-            "external_url": ext_url,
-            "tags": tags,
-            "images": images,
-        })
-        return _apply_worker_score(
-            candidate,
+        return build_scored_candidate(
+            self,
+            source_record_id=stub.source_record_id,
+            matched_keyword=matched_kw,
+            object_type=stub.title,
+            date_display=stub.date_display,
+            item_start=stub.item_start,
+            item_end=stub.item_end,
+            images=images,
+            inventory_number=stub.inventory_number,
+            material=material,
+            findspot=findspot,
+            production_location=findspot,
+            present_location=stub.present_location,
+            latitude=lat,
+            longitude=lon,
+            description=description,
+            date_basis=_clean_text(detail.get("dateBasis")),
+            width=width,
+            height=height,
+            depth=depth,
+            dimensions_display=dimensions_display,
+            completeness=infer_completeness(stub.title, description),
+            object_group=obj_type_cat,
+            publications=_clean_text(self._extract_section_text(detail, "Literatur", "Bibliography")),
+            external_url=stub.external_url,
+            tags=tags,
             subject_tags=[obj_type_cat],
             object_name=obj_type_cat,
             extra_description=subtitle,

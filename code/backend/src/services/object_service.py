@@ -12,6 +12,7 @@ from ..repositories.object_repository import ObjectRepository
 from ..models import Object
 from ..logger import app_logger
 from ..exceptions import EntityNotFoundError, BaseAppException
+from .museums.provenance import extract_museum_provenance
 from .rejection_service import RejectionService
 from .s3_service import ensure_stored_in_bucket, normalize_bucket_url_to_proxy
 
@@ -194,6 +195,17 @@ def _enrich_object_dict(obj: Object) -> dict:
 
     obj_dict['images'] = sorted_images
     obj_dict['tags'] = extract_tags(obj)
+    source_identifiers = [
+        img.get("source_identifier") if isinstance(img, dict) else getattr(img, "source_identifier", None)
+        for img in sorted_images
+    ]
+    provenance_museum_id, _ = extract_museum_provenance(
+        external_url=getattr(obj, "external_url", None),
+        source_identifiers=source_identifiers,
+        present_location=getattr(obj, "present_location", None),
+        inventory_number=inv_num,
+    )
+    obj_dict['museum_id'] = provenance_museum_id
     return obj_dict
 
 

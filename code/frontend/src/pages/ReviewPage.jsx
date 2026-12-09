@@ -5,11 +5,14 @@ import { useAuth } from '../contexts/AuthContext';
 import ImageLightbox from '../components/ImageLightbox';
 import ReviewShortcutKey from '../components/ReviewShortcutKey';
 
-const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk|britishmuseum\.org|wikidata\.org|museoarcheologiconapoli\.it|museivaticani\.va|louvre\.fr|ashmolean\.org|museicapitolini\.org|edh\.ub\.uni-heidelberg\.de|edh-www\.adw\.uni-heidelberg\.de|arachne\.dainst\.org)/i;
-const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A |BM |MANN |VAT |LOUVRE |ASH |CAP |EDH |Arachne )/i;
+const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk|britishmuseum\.org|wikidata\.org|mann-napoli\.it|museoarcheologiconapoli\.it|museivaticani\.va|vatican\.va|louvre\.fr|ashmolean\.org|museicapitolini\.org|edh\.ub\.uni-heidelberg\.de|edh-www\.adw\.uni-heidelberg\.de|arachne\.dainst\.org)/i;
+const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A |BM |MANN |VAT |LOUVRE |ASHM? |CAP |EDH |Arachne )/i;
 
 const hasMuseumProvenance = (obj) => {
     if (!obj) return false;
+    if (typeof obj.museum_id === 'string' && obj.museum_id.trim() !== '') {
+        return true;
+    }
     if (obj.external_url && MUSEUM_PROVENANCE_URL_RE.test(obj.external_url)) {
         return true;
     }

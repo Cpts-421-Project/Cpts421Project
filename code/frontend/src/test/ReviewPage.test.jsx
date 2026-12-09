@@ -662,4 +662,64 @@ describe('ReviewPage', () => {
     expect(recoveredImg).toHaveAttribute('src', '/api/images/arachne_701.jpg');
     expect(api.post).toHaveBeenCalledWith('/objects/701/recover-images');
   });
+
+  it('normal_triggersAutoRecoveryViaBackendMuseumIdWithoutFrontendRegexUpdate', async () => {
+    // Arrange: brand-new library slug/domain unknown to legacy fallback regex, carried via backend museum_id
+    api.get.mockResolvedValueOnce({
+      data: [
+        {
+          id: 901,
+          museum_id: 'getty',
+          object_type: 'Attic Red-Figure Kylix Depicting Smiths',
+          inventory_number: 'GETTY-86.AE.290',
+          date_display: '5th century BCE',
+          date_start: -480,
+          date_end: -470,
+          external_url: 'https://data.getty.edu/museum/collection/object/901',
+          images: [
+            {
+              id: 951,
+              image_type: 'Colour photo',
+              view_type: 'Front',
+              source_identifier: 'GETTY 901',
+              file_url: '',
+            },
+          ],
+        },
+      ],
+    });
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 901,
+        museum_id: 'getty',
+        object_type: 'Attic Red-Figure Kylix Depicting Smiths',
+        inventory_number: 'GETTY-86.AE.290',
+        date_display: '5th century BCE',
+        date_start: -480,
+        date_end: -470,
+        external_url: 'https://data.getty.edu/museum/collection/object/901',
+        images: [
+          {
+            id: 951,
+            image_type: 'Colour photo',
+            view_type: 'Front',
+            source_identifier: 'GETTY 901',
+            file_url: '/api/images/getty_901.jpg',
+          },
+        ],
+      },
+    });
+
+    // Act
+    render(
+      <MemoryRouter>
+        <ReviewPage />
+      </MemoryRouter>
+    );
+
+    // Assert
+    const recoveredImg = await screen.findByAltText('Attic Red-Figure Kylix Depicting Smiths - Front');
+    expect(recoveredImg).toHaveAttribute('src', '/api/images/getty_901.jpg');
+    expect(api.post).toHaveBeenCalledWith('/objects/901/recover-images');
+  });
 });

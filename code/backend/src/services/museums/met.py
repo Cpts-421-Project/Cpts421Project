@@ -2,325 +2,183 @@
 from __future__ import annotations
 
 import re
-import threading
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ...logger import app_logger
 from ...schemas import MuseumKey
-from ...url_validator import is_safe_image_url
+from ..worker_depiction_scorer import expand_met_subject_tags, prepare_worker_keywords
 from .base import (
-    MAX_PAGES_PER_KEYWORD,
-    BaseMuseumAdapter,
-    ExistingArtifactIndex,
-    ProgressCallback,
-    _apply_worker_score,
     _clean_text,
     _coerce_float,
     _coerce_int,
-    _dates_overlap,
-    _emit_progress,
-    _finalize_candidate,
-    _finalize_ranked_pool,
-    _matches_location,
-    _parse_location_terms,
     _request_json,
     _sanitize_https_url,
+    build_candidate_images,
+    build_scored_candidate,
     filter_unique_safe_urls,
     infer_completeness,
 )
-from ..worker_depiction_scorer import (
-    expand_met_subject_tags,
-    interleave_keyword_buckets,
-    prepare_worker_keywords,
-)
+from .provenance import MuseumProvenanceRule, _MET_SRC_RE, _MET_URL_RE
+from .rest_bases import RecordStub, SearchPass, TwoPhaseDetailLibraryAdapter
 
 
-class MetMuseumAdapter(BaseMuseumAdapter):
+class MetMuseumAdapter(TwoPhaseDetailLibraryAdapter):
     """Adapter for The Metropolitan Museum of Art Collection API v1.1."""
 
     museum_id: MuseumKey = "met"
     museum_name = "The Metropolitan Museum of Art"
     present_location = "The Metropolitan Museum of Art, New York"
     description = "Met Collection Open Access API v1.1 (CC0 public domain antiquities and medieval art)."
+    source_prefix = "Met Object ID"
+    api_domains = ("collectionapi.metmuseum.org",)
+    image_domains = ("images.metmuseum.org",)
+    recovery_priority = 20
+    provenance_rule = MuseumProvenanceRule(
+        museum_id="met",
+        url_patterns=(_MET_URL_RE,),
+        source_id_patterns=(_MET_SRC_RE,),
+        location_substrings=("metropolitan museum",),
+    )
     search_url = "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
     object_url = "https://collectionapi.metmuseum.org/public/collection/v1/objects"
+    start_page = 0
+    page_limit_multiplier = 3
+    page_limit_max = 50
+    broad_detail_multiplier = 4
+    broad_detail_max = 40
+    worker_detail_multiplier = 5
+    worker_detail_max = 60
 
-    def discover(
+    def _build_search_passes(
         self,
         keywords: List[str],
+        *,
+        worker_focused: bool,
+    ) -> List[SearchPass]:
+        if worker_focused:
+            effective_keywords = prepare_worker_keywords(keywords, worker_focused=True)
+            aat_tags = expand_met_subject_tags(
+                effective_keywords,
+                max_tags=min(40, max(12, len(effective_keywords) * 2)),
+            )
+            return [
+                SearchPass(terms=aat_tags, pass_config=True, interleave=True),
+                SearchPass(terms=effective_keywords, pass_config=False, interleave=True),
+            ]
+        return [SearchPass(terms=list(keywords), pass_config=False, interleave=False)]
+
+    def _fetch_id_page(
+        self,
+        term: str,
+        page: int,
+        *,
+        page_limit: int,
         date_start: int,
         date_end: int,
-        limit: int,
-        index: ExistingArtifactIndex,
-        progress_callback: Optional[ProgressCallback] = None,
-        cancel_event: Optional[threading.Event] = None,
-        search_mode: str = "broad",
-        min_worker_score: int = 35,
-        location: Optional[str] = None,
-    ) -> Tuple[List[Dict[str, Any]], int, int, int, int]:
-        candidates: List[Dict[str, Any]] = []
-        pool: List[Dict[str, Any]] = []
-        fetched_count = 0
-        duplicates_skipped = 0
-        rejected_skipped = 0
-        filtered_non_worker = 0
-        worker_focused = search_mode == "worker_depictions"
-        location_terms = _parse_location_terms(location)
+        location_terms: List[str],
+        pass_config: Any,
+    ) -> Sequence[Any]:
+        params: Dict[str, Any] = {
+            "hasImages": "true",
+            "q": term,
+            "dateBegin": date_start,
+            "dateEnd": date_end,
+            "limit": page_limit,
+            "offset": page * page_limit,
+        }
+        if pass_config:
+            params["tags"] = "true"
+        if location_terms:
+            params["geoLocation"] = "|".join(location_terms)
+        data = _request_json(
+            "GET",
+            self.search_url,
+            params=params,
+            timeout=10,
+            defer_on_lag=True,
+        ) or {}
+        return data.get("objectIDs") or []
 
-        queued_ids: List[Tuple[int, str]] = []
-        seen_oids: Set[int] = set()
-        detail_cap = min(limit * 6, 60) if worker_focused else min(limit * 4, 40)
-        page_limit = min(limit * 3, 50)
-
-        def _collect_met_buckets(query_terms: List[str], *, use_tags_filter: bool, idx_offset: int, total_q: int, remaining_cap: int) -> List[List[Tuple[int, str]]]:
-            nonlocal fetched_count, duplicates_skipped, rejected_skipped
-            buckets: List[List[Tuple[int, str]]] = []
-            collected_count = 0
-            for offset_idx, term in enumerate(query_terms, start=1):
-                if cancel_event and cancel_event.is_set():
-                    break
-                if collected_count >= remaining_cap:
-                    break
-                _emit_progress(progress_callback, {
-                    "type": "keyword_searching",
-                    "museum_id": self.museum_id,
-                    "museum_name": self.museum_name,
-                    "keyword": term,
-                    "keyword_index": idx_offset + offset_idx,
-                    "total_keywords": total_q,
-                    "fetched_count": fetched_count,
-                    "new_count": len(pool) if worker_focused else len(candidates),
-                    "duplicates_skipped": duplicates_skipped,
-                    "rejected_skipped": rejected_skipped,
-                    "filtered_non_worker": filtered_non_worker,
-                    "message": f'{self.museum_name}: searching "{term}" ({idx_offset + offset_idx}/{total_q})',
-                })
-                bucket: List[Tuple[int, str]] = []
-                for page in range(MAX_PAGES_PER_KEYWORD):
-                    nonlocal_stop = False
-                    if cancel_event and cancel_event.is_set():
-                        break
-                    if collected_count >= remaining_cap:
-                        break
-                    params: Dict[str, Any] = {
-                        "hasImages": "true",
-                        "q": term,
-                        "dateBegin": date_start,
-                        "dateEnd": date_end,
-                        "limit": page_limit,
-                        "offset": page * page_limit,
-                    }
-                    if use_tags_filter:
-                        params["tags"] = "true"
-                    if location_terms:
-                        params["geoLocation"] = "|".join(location_terms)
-                    data = _request_json(
-                        "GET",
-                        self.search_url,
-                        params=params,
-                        timeout=10,
-                    ) or {}
-                    raw_ids = data.get("objectIDs") or []
-                    unseen_on_page = 0
-                    for oid in raw_ids:
-                        if oid in seen_oids:
-                            continue
-                        unseen_on_page += 1
-                        seen_oids.add(oid)
-                        reason = index.match_reason(
-                            museum_id=self.museum_id,
-                            source_record_id=str(oid),
-                        )
-                        if reason is not None:
-                            fetched_count += 1
-                            duplicates_skipped += 1
-                            if reason == "rejected":
-                                rejected_skipped += 1
-                            continue
-                        bucket.append((oid, term))
-                        collected_count += 1
-                        if collected_count >= remaining_cap:
-                            nonlocal_stop = True
-                            break
-                    if nonlocal_stop or len(raw_ids) < page_limit or unseen_on_page == 0:
-                        break
-                if bucket:
-                    buckets.append(bucket)
-            return buckets
-
-        if worker_focused:
-            effective_keywords = prepare_worker_keywords(keywords, worker_focused=True)[:12]
-            aat_tags = expand_met_subject_tags(effective_keywords, max_tags=12)
-            total_q = max(1, len(aat_tags) + len(effective_keywords))
-            tag_buckets = _collect_met_buckets(
-                aat_tags,
-                use_tags_filter=True,
-                idx_offset=0,
-                total_q=total_q,
-                remaining_cap=detail_cap,
-            )
-            queued_ids = interleave_keyword_buckets(tag_buckets, detail_cap)
-            if len(queued_ids) < detail_cap:
-                kw_buckets = _collect_met_buckets(
-                    effective_keywords,
-                    use_tags_filter=False,
-                    idx_offset=len(aat_tags),
-                    total_q=total_q,
-                    remaining_cap=detail_cap - len(queued_ids),
-                )
-                queued_ids.extend(interleave_keyword_buckets(kw_buckets, detail_cap - len(queued_ids)))
-        else:
-            kw_buckets = _collect_met_buckets(
-                list(keywords),
-                use_tags_filter=False,
-                idx_offset=0,
-                total_q=max(1, len(keywords)),
-                remaining_cap=detail_cap,
-            )
-            for b in kw_buckets:
-                queued_ids.extend(b)
-                if len(queued_ids) >= detail_cap:
-                    queued_ids = queued_ids[:detail_cap]
-                    break
-
-        detail_total = len(queued_ids)
-        pool_cap = min(limit * 2, detail_cap) if worker_focused else limit
-        for detail_idx, (oid, matched_kw) in enumerate(queued_ids, start=1):
-            if cancel_event and cancel_event.is_set():
-                break
-            if (len(pool) if worker_focused else len(candidates)) >= pool_cap:
-                break
-            _emit_progress(progress_callback, {
-                "type": "detail_fetching",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "detail_index": detail_idx,
-                "detail_total": detail_total,
-                "fetched_count": fetched_count,
-                "new_count": len(pool) if worker_focused else len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f"{self.museum_name}: inspecting record {detail_idx} of {detail_total}...",
-            })
-            obj_data = _request_json(
-                "GET",
-                f"{self.object_url}/{oid}",
-                timeout=8,
-                allow_404=True,
-            )
-            if not obj_data:
-                continue
-            fetched_count += 1
-
-            if obj_data.get("isPublicDomain") is False:
-                continue
-
-            item_start = _coerce_int(obj_data.get("objectBeginDate"))
-            item_end = _coerce_int(obj_data.get("objectEndDate"))
-            if not _dates_overlap(item_start, item_end, date_start, date_end):
-                continue
-
-            inv = _clean_text(obj_data.get("accessionNumber"), max_len=100) or str(oid)
-            ext_url = _sanitize_https_url(obj_data.get("objectURL"))
-            title = _clean_text(obj_data.get("title")) or _clean_text(obj_data.get("objectName")) or "Untitled Artifact"
-            date_disp = _clean_text(obj_data.get("objectDate"), max_len=255) or f"{item_start}–{item_end}"
-
-            reason = index.match_reason(
-                museum_id=self.museum_id,
-                inventory_number=inv,
-                source_record_id=str(oid),
-                external_url=ext_url,
-                object_type=title,
-                present_location=self.present_location,
-                date_display=date_disp,
-            )
-            if reason is not None:
-                duplicates_skipped += 1
-                if reason == "rejected":
-                    rejected_skipped += 1
-                continue
-
-            parsed = self._parse_record(obj_data, oid, inv, title, date_disp, item_start, item_end, matched_kw, ext_url)
-            if not parsed["images"]:
-                continue
-            if location_terms and not _matches_location(parsed, location):
-                continue
-
-            if worker_focused:
-                if parsed.get("worker_relevance_score", 0) < min_worker_score:
-                    filtered_non_worker += 1
-                    continue
-                pool.append(parsed)
-                continue
-
-            index.register(
-                museum_id=self.museum_id,
-                inventory_number=parsed.get("inventory_number"),
-                source_record_id=str(oid),
-                external_url=parsed.get("external_url"),
-                object_type=parsed.get("object_type"),
-                present_location=parsed.get("present_location"),
-                date_display=parsed.get("date_display"),
-            )
-            candidates.append(parsed)
-            _emit_progress(progress_callback, {
-                "type": "candidate_found",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "object_type": parsed["object_type"],
-                "matched_keyword": matched_kw,
-                "fetched_count": fetched_count,
-                "new_count": len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f'Found "{parsed["object_type"]}" at {self.museum_name}',
-            })
-
-        if worker_focused:
-            candidates = _finalize_ranked_pool(
-                pool,
-                limit=limit,
-                index=index,
-                progress_callback=progress_callback,
-                museum_id=self.museum_id,
-                museum_name=self.museum_name,
-                fetched_count=fetched_count,
-                duplicates_skipped=duplicates_skipped,
-                rejected_skipped=rejected_skipped,
-                filtered_non_worker=filtered_non_worker,
-            )
-
-        return candidates, fetched_count, duplicates_skipped, rejected_skipped, filtered_non_worker
-
-    def _parse_record(
+    def _extract_search_hit(
         self,
-        obj_data: Dict[str, Any],
-        oid: int,
-        inv: str,
-        title: str,
-        date_disp: str,
-        item_start: Optional[int],
-        item_end: Optional[int],
+        raw_hit: Any,
+    ) -> Optional[Tuple[str, Any, Optional[str]]]:
+        if raw_hit is None:
+            return None
+        return str(raw_hit), None, None
+
+    def _fetch_detail(
+        self,
+        rec_id: str,
+        search_item: Any,
+    ) -> Optional[Tuple[Any, Any]]:
+        obj_data = _request_json(
+            "GET",
+            f"{self.object_url}/{rec_id}",
+            timeout=8,
+            allow_404=True,
+            defer_on_lag=True,
+        )
+        if not obj_data:
+            return None
+        return obj_data, None
+
+    def _should_include_detail(
+        self,
+        detail: Any,
+        search_item: Any,
+        detail_ctx: Any,
+    ) -> bool:
+        return detail.get("isPublicDomain") is not False
+
+    def _extract_detail_stub(
+        self,
+        detail: Any,
+        rec_id: str,
+        search_item: Any,
+        detail_ctx: Any,
+    ) -> RecordStub:
+        item_start = _coerce_int(detail.get("objectBeginDate"))
+        item_end = _coerce_int(detail.get("objectEndDate"))
+        inv = _clean_text(detail.get("accessionNumber"), max_len=100) or rec_id
+        ext_url = _sanitize_https_url(detail.get("objectURL"))
+        title = _clean_text(detail.get("title")) or _clean_text(detail.get("objectName")) or "Untitled Artifact"
+        date_disp = _clean_text(detail.get("objectDate"), max_len=255) or f"{item_start}–{item_end}"
+        return RecordStub(
+            source_record_id=rec_id,
+            item_start=item_start,
+            item_end=item_end,
+            inventory_number=inv,
+            external_url=ext_url,
+            title=title,
+            date_display=date_disp,
+            present_location=_clean_text(detail.get("repository"), max_len=255) or self.present_location,
+        )
+
+    def _build_detail_candidate(
+        self,
+        detail: Any,
+        stub: RecordStub,
+        *,
         matched_kw: str,
-        ext_url: Optional[str],
-    ) -> Dict[str, Any]:
-        medium = _clean_text(obj_data.get("medium"), max_len=255)
+        search_item: Any,
+        detail_ctx: Any,
+    ) -> Optional[Dict[str, Any]]:
+        medium = _clean_text(detail.get("medium"), max_len=255)
         findspot_parts = [
-            _clean_text(obj_data.get(k))
+            _clean_text(detail.get(k))
             for k in ("excavation", "locale", "city", "region", "country")
         ]
         findspot = ", ".join(dict.fromkeys(p for p in findspot_parts if p)) or None
-        culture = _clean_text(obj_data.get("culture"), max_len=255)
-        period = _clean_text(obj_data.get("period"))
-        dynasty = _clean_text(obj_data.get("dynasty"))
-        reign = _clean_text(obj_data.get("reign"))
+        culture = _clean_text(detail.get("culture"), max_len=255)
+        period = _clean_text(detail.get("period"))
+        dynasty = _clean_text(detail.get("dynasty"))
+        reign = _clean_text(detail.get("reign"))
         date_basis = "; ".join(p for p in (period, dynasty, reign, culture) if p) or None
 
         height = width = depth = None
         weight = None
-        for m in obj_data.get("measurements") or []:
+        for m in detail.get("measurements") or []:
             elems = m.get("elementMeasurements") or {}
             if height is None:
                 height = _coerce_float(elems.get("Height"))
@@ -333,8 +191,8 @@ class MetMuseumAdapter(BaseMuseumAdapter):
                 if w_val is not None:
                     weight = f"{round(w_val, 2):g} kg"
 
-        classification = _clean_text(obj_data.get("classification"))
-        credit = _clean_text(obj_data.get("creditLine"))
+        classification = _clean_text(detail.get("classification"))
+        credit = _clean_text(detail.get("creditLine"))
         desc_parts = [
             p for p in (
                 classification,
@@ -346,74 +204,60 @@ class MetMuseumAdapter(BaseMuseumAdapter):
         ]
         description = ". ".join(desc_parts) if desc_parts else None
 
-        artist = _clean_text(obj_data.get("artistDisplayName"))
+        artist = _clean_text(detail.get("artistDisplayName"))
         citation = (
-            f"{artist + '. ' if artist else ''}{title}. {date_disp}. "
-            f"{medium or 'Unknown medium'}. {self.present_location}. {ext_url or ''}"
+            f"{artist + '. ' if artist else ''}{stub.title}. {stub.date_display}. "
+            f"{medium or 'Unknown medium'}. {self.present_location}. {stub.external_url or ''}"
         ).strip()
 
-        raw_imgs: List[Tuple[str, str, str]] = []
-        primary = obj_data.get("primaryImage") or obj_data.get("primaryImageSmall")
-        if primary and is_safe_image_url(primary):
-            raw_imgs.append((primary, "Colour photo", "Front"))
-        for idx, add_url in enumerate(obj_data.get("additionalImages") or [], start=2):
-            if len(raw_imgs) >= 3:
-                break
-            if add_url and is_safe_image_url(add_url):
-                raw_imgs.append((add_url, "Colour photo", f"View {idx}"))
+        raw_imgs: List[str] = []
+        primary = detail.get("primaryImage") or detail.get("primaryImageSmall")
+        if isinstance(primary, str):
+            raw_imgs.append(primary)
+        for add_url in detail.get("additionalImages") or []:
+            if isinstance(add_url, str):
+                raw_imgs.append(add_url)
 
-        images = [
-            {
-                "file_url": url,
-                "image_type": img_type,
-                "view_type": view_type,
-                "image_sequence": seq,
-                "source_identifier": f"Met Object ID {oid}" if seq == 1 else f"Met Object ID {oid} (alt {seq})",
-                "source_citation": citation,
-            }
-            for seq, (url, img_type, view_type) in enumerate(raw_imgs, start=1)
-        ]
+        images = build_candidate_images(
+            raw_imgs,
+            citation=citation,
+            source_prefix=self.source_prefix,
+            record_id=stub.source_record_id,
+        )
+        if not images:
+            return None
 
-        subject_tags = [t.get("term") for t in (obj_data.get("tags") or []) if isinstance(t, dict)]
+        subject_tags = [t.get("term") for t in (detail.get("tags") or []) if isinstance(t, dict)]
         tags = list(subject_tags)
         tags.extend([culture, period, matched_kw])
 
-        candidate = _finalize_candidate({
-            "museum_id": self.museum_id,
-            "museum_name": self.museum_name,
-            "source_record_id": str(oid),
-            "matched_keyword": matched_kw,
-            "object_type": title[:255],
-            "material": medium,
-            "findspot": _clean_text(findspot, max_len=255),
-            "production_location": culture,
-            "present_location": _clean_text(obj_data.get("repository"), max_len=255) or self.present_location,
-            "inventory_number": inv,
-            "description": description,
-            "date_display": date_disp,
-            "date_start": item_start if item_start is not None else item_end or 0,
-            "date_end": item_end if item_end is not None else item_start or 0,
-            "date_basis": date_basis,
-            "width": width,
-            "height": height,
-            "depth": depth,
-            "unit": "cm",
-            "dimensions_display": _clean_text(obj_data.get("dimensions"), max_len=255),
-            "weight": weight,
-            "completeness": infer_completeness(title, obj_data.get("objectName"), description),
-            "inscription_present": None,
-            "inscription_1": None,
-            "inscription_2": None,
-            "object_group": _clean_text(obj_data.get("department"), max_len=255),
-            "publications": None,
-            "external_url": ext_url,
-            "tags": tags,
-            "images": images,
-        })
-        return _apply_worker_score(
-            candidate,
+        return build_scored_candidate(
+            self,
+            source_record_id=stub.source_record_id,
+            matched_keyword=matched_kw,
+            object_type=stub.title,
+            date_display=stub.date_display,
+            item_start=stub.item_start,
+            item_end=stub.item_end,
+            images=images,
+            inventory_number=stub.inventory_number,
+            material=medium,
+            findspot=_clean_text(findspot, max_len=255),
+            production_location=culture,
+            present_location=stub.present_location,
+            description=description,
+            date_basis=date_basis,
+            width=width,
+            height=height,
+            depth=depth,
+            dimensions_display=_clean_text(detail.get("dimensions"), max_len=255),
+            weight=weight,
+            completeness=infer_completeness(stub.title, detail.get("objectName"), description),
+            object_group=_clean_text(detail.get("department"), max_len=255),
+            external_url=stub.external_url,
+            tags=tags,
             subject_tags=subject_tags,
-            object_name=_clean_text(obj_data.get("objectName")),
+            object_name=_clean_text(detail.get("objectName")),
         )
 
     def recover_images(self, obj: Any, source_ids: List[str]) -> List[str]:

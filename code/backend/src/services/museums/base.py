@@ -4,9 +4,12 @@ for predefined open-access museum discovery adapters.
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
+import time
 from abc import ABC, abstractmethod
+from collections import deque
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlparse
@@ -19,11 +22,42 @@ from ...models import Image, Object, RejectedArtifact
 from ...schemas import MuseumKey
 from ...url_validator import ALLOWED_API_DOMAINS, is_safe_image_url, validate_url
 from ..worker_depiction_scorer import score_worker_depiction
-from .provenance import extract_museum_provenance, normalize_key, normalize_url
+from .provenance import MuseumProvenanceRule, extract_museum_provenance, normalize_key, normalize_url
 
 MAX_PAGES_PER_KEYWORD = 3
+TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 502, 503, 504})
+TRANSIENT_TIMEOUT_BACKOFF_SECONDS = 0.25
+MAX_DEFERRED_WAIT_SECONDS = 1.5
 USER_AGENT = "AcademicArtifactDB/1.0 (https://github.com/Cpts-421-Project/Cpts421Project; Academic Research Project)"
 ProgressCallback = Callable[[Dict[str, Any]], None]
+
+
+class TransientApiLagError(Exception):
+    """Raised when an upstream museum API lags or rate-limits so work can be deferred."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: float = 1.0,
+        status_code: Optional[int] = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after = max(0.0, float(retry_after))
+        self.status_code = status_code
+
+
+def _parse_retry_after(resp: Any, default: float = 1.0) -> float:
+    """Parse numeric Retry-After header clamped to [0.5, 5.0], falling back to `default`."""
+    headers = getattr(resp, "headers", None)
+    raw = headers.get("Retry-After") or headers.get("retry-after") if (headers and hasattr(headers, "get")) else None
+    if isinstance(raw, (str, int, float)):
+        try:
+            parsed = float(str(raw).strip())
+            return max(0.5, min(5.0, parsed))
+        except (ValueError, TypeError):
+            pass
+    return default
 
 DEFAULT_KEYWORDS: List[str] = sorted(
     [
@@ -691,6 +725,7 @@ def _request_json(
     extra_headers: Optional[Dict[str, str]] = None,
     timeout: int = 10,
     allow_404: bool = False,
+    defer_on_lag: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Perform an SSRF-validated outbound API request returning parsed JSON."""
     validate_url(url, ALLOWED_API_DOMAINS)
@@ -700,15 +735,96 @@ def _request_json(
     }
     if extra_headers:
         headers.update(extra_headers)
-    if method == "POST":
-        resp = requests.post(url, json=json_body, headers=headers, timeout=timeout)
-    else:
-        resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+    try:
+        if method == "POST":
+            resp = requests.post(url, json=json_body, headers=headers, timeout=timeout)
+        else:
+            resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        if defer_on_lag:
+            raise TransientApiLagError(
+                str(exc),
+                retry_after=TRANSIENT_TIMEOUT_BACKOFF_SECONDS,
+            ) from exc
+        raise
 
+    if defer_on_lag and resp.status_code in TRANSIENT_HTTP_STATUS_CODES:
+        raise TransientApiLagError(
+            f"HTTP {resp.status_code}",
+            retry_after=_parse_retry_after(resp),
+            status_code=resp.status_code,
+        )
     if allow_404 and resp.status_code == 404:
         return None
     resp.raise_for_status()
     return resp.json()
+
+
+def iterate_with_lag_deferral(
+    items: Sequence[Any],
+    worker: Callable[[Any, int, int], bool],
+    *,
+    cancel_event: Optional[threading.Event] = None,
+    max_retries: int = 1,
+    on_defer: Optional[Callable[[Any, int, int, TransientApiLagError, int], None]] = None,
+) -> None:
+    """
+    Process `items` with non-blocking deferral on `TransientApiLagError`.
+
+    Lagging or rate-limited items are pushed to the back of the queue behind their
+    cooldown timestamp so ready items proceed immediately before retrying.
+    """
+    total = len(items)
+    if total == 0:
+        return
+
+    queue = deque((idx, item, 0, 0.0) for idx, item in enumerate(items, start=1))
+    any_success = False
+    last_lag_error: Optional[TransientApiLagError] = None
+
+    while queue:
+        if cancel_event and cancel_event.is_set():
+            break
+
+        now = time.monotonic()
+        ready_pos: Optional[int] = None
+        earliest_not_before = queue[0][3]
+        for pos, entry in enumerate(queue):
+            if entry[3] <= now:
+                ready_pos = pos
+                break
+            if entry[3] < earliest_not_before:
+                earliest_not_before = entry[3]
+
+        if ready_pos is None:
+            wait_seconds = min(max(0.0, earliest_not_before - now), MAX_DEFERRED_WAIT_SECONDS)
+            if wait_seconds > 0:
+                if cancel_event is not None:
+                    if cancel_event.wait(wait_seconds):
+                        break
+                else:
+                    time.sleep(wait_seconds)
+            ready_pos = 0
+
+        if ready_pos > 0:
+            queue.rotate(-ready_pos)
+        orig_idx, item, attempts, _not_before = queue.popleft()
+
+        try:
+            should_stop = worker(item, orig_idx, total)
+            any_success = True
+            if should_stop:
+                break
+        except TransientApiLagError as exc:
+            last_lag_error = exc
+            if attempts < max_retries:
+                next_attempt = attempts + 1
+                if on_defer is not None:
+                    on_defer(item, orig_idx, total, exc, next_attempt)
+                queue.append((orig_idx, item, next_attempt, time.monotonic() + exc.retry_after))
+
+    if not any_success and last_lag_error is not None:
+        raise last_lag_error
 
 
 def _dates_overlap(
@@ -745,6 +861,196 @@ def _coerce_float(value: Any, digits: int = 2) -> Optional[float]:
         return None
 
 
+def format_year_span(
+    start: Optional[int],
+    end: Optional[int],
+    *,
+    empty_fallback: str = "Unknown",
+) -> str:
+    """Format a start/end integer year span (negative = BCE, 0+ = CE) safely."""
+    if start is None and end is None:
+        return empty_fallback
+    s = start if start is not None else end
+    e = end if end is not None else start
+    assert s is not None and e is not None
+    if s > e:
+        s, e = e, s
+    if s == e:
+        return f"{abs(s)} BCE" if s < 0 else f"{s} CE"
+    if s < 0 and e < 0:
+        return f"{abs(s)}–{abs(e)} BCE"
+    if s < 0 <= e:
+        return f"{abs(s)} BCE–{e} CE"
+    return f"{s}–{e} CE"
+
+
+def format_dimensions_cm(
+    height: Optional[float],
+    width: Optional[float],
+    depth: Optional[float],
+) -> Optional[str]:
+    """Build a compact centimeter dimensions display string or return None."""
+    parts = []
+    if height is not None:
+        parts.append(f"H. {height:g} cm")
+    if width is not None:
+        parts.append(f"W. {width:g} cm")
+    if depth is not None:
+        parts.append(f"D. {depth:g} cm")
+    return _clean_text(", ".join(parts), max_len=255) if parts else None
+
+
+def build_candidate_images(
+    raw_entries: Sequence[Any],
+    *,
+    citation: str,
+    source_prefix: Optional[str] = None,
+    record_id: Optional[str] = None,
+    limit: int = 3,
+) -> List[Dict[str, Any]]:
+    """
+    Validate and normalize up to `limit` candidate image dicts from URLs or tuples.
+
+    Each entry in `raw_entries` may be:
+    - `url` (str)
+    - `(url, source_identifier)`
+    - `(url, image_type, view_type)`
+    - `(url, image_type, view_type, source_identifier)`
+    """
+    images: List[Dict[str, Any]] = []
+    seen_urls: Set[str] = set()
+
+    for entry in raw_entries:
+        if len(images) >= limit:
+            break
+        img_type: Optional[str] = None
+        view_type: Optional[str] = None
+        source_identifier: Optional[str] = None
+
+        if isinstance(entry, str):
+            url = entry
+        elif isinstance(entry, (tuple, list)):
+            if len(entry) == 2:
+                url, source_identifier = entry[0], entry[1]
+            elif len(entry) == 3:
+                url, img_type, view_type = entry[0], entry[1], entry[2]
+            elif len(entry) >= 4:
+                url, img_type, view_type, source_identifier = entry[0], entry[1], entry[2], entry[3]
+            else:
+                continue
+        else:
+            continue
+
+        if not url or not isinstance(url, str):
+            continue
+        cleaned_url = url.strip()
+        if not cleaned_url or cleaned_url in seen_urls or not is_safe_image_url(cleaned_url):
+            continue
+        seen_urls.add(cleaned_url)
+
+        seq = len(images) + 1
+        resolved_src_id = _clean_text(source_identifier, max_len=255)
+        if not resolved_src_id and source_prefix and record_id:
+            base_src = f"{source_prefix} {record_id}"
+            resolved_src_id = (base_src if seq == 1 else f"{base_src} (alt {seq})")[:255]
+
+        images.append({
+            "file_url": cleaned_url,
+            "image_type": _clean_text(img_type, max_len=50) or "Colour photo",
+            "view_type": _clean_text(view_type, max_len=50) or ("Front" if seq == 1 else f"View {seq}"),
+            "image_sequence": seq,
+            "source_identifier": resolved_src_id,
+            "source_citation": citation,
+        })
+
+    return images
+
+
+def build_scored_candidate(
+    adapter: "BaseMuseumAdapter",
+    *,
+    source_record_id: str,
+    matched_keyword: str,
+    object_type: str,
+    date_display: str,
+    item_start: Optional[int],
+    item_end: Optional[int],
+    images: List[Dict[str, Any]],
+    inventory_number: Optional[str] = None,
+    material: Optional[str] = None,
+    findspot: Optional[str] = None,
+    production_location: Optional[str] = None,
+    present_location: Optional[str] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+    description: Optional[str] = None,
+    date_basis: Optional[str] = None,
+    width: Optional[float] = None,
+    height: Optional[float] = None,
+    depth: Optional[float] = None,
+    unit: str = "cm",
+    dimensions_display: Optional[str] = None,
+    weight: Optional[str] = None,
+    completeness: Optional[str] = None,
+    inscription_present: Optional[bool] = None,
+    inscription_1: Optional[str] = None,
+    inscription_2: Optional[str] = None,
+    object_group: Optional[str] = None,
+    publications: Optional[str] = None,
+    external_url: Optional[str] = None,
+    tags: Optional[Sequence[Optional[str]]] = None,
+    subject_tags: Optional[Sequence[Optional[str]]] = None,
+    visual_alt_text: Optional[str] = None,
+    object_name: Optional[str] = None,
+    extra_description: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Assemble, finalize, and worker-score a full 2_excel discovery candidate."""
+    resolved_start = item_start if item_start is not None else (item_end if item_end is not None else 0)
+    resolved_end = item_end if item_end is not None else (item_start if item_start is not None else 0)
+
+    candidate = _finalize_candidate({
+        "museum_id": adapter.museum_id,
+        "museum_name": adapter.museum_name,
+        "source_record_id": source_record_id,
+        "matched_keyword": matched_keyword,
+        "object_type": object_type[:255],
+        "material": material,
+        "findspot": findspot,
+        "production_location": production_location,
+        "present_location": present_location or adapter.present_location,
+        "latitude": latitude,
+        "longitude": longitude,
+        "inventory_number": inventory_number,
+        "description": description,
+        "date_display": date_display,
+        "date_start": resolved_start,
+        "date_end": resolved_end,
+        "date_basis": date_basis,
+        "width": width,
+        "height": height,
+        "depth": depth,
+        "unit": unit,
+        "dimensions_display": dimensions_display,
+        "weight": weight,
+        "completeness": completeness,
+        "inscription_present": inscription_present,
+        "inscription_1": inscription_1,
+        "inscription_2": inscription_2,
+        "object_group": object_group,
+        "publications": publications,
+        "external_url": external_url,
+        "tags": list(tags or []),
+        "images": images,
+    })
+    return _apply_worker_score(
+        candidate,
+        subject_tags=subject_tags,
+        visual_alt_text=visual_alt_text,
+        object_name=object_name,
+        extra_description=extra_description,
+    )
+
+
 class BaseMuseumAdapter(ABC):
     """Contract implemented by every predefined open-access museum adapter."""
 
@@ -752,6 +1058,27 @@ class BaseMuseumAdapter(ABC):
     museum_name: str
     present_location: str
     description: str = ""
+    source_prefix: str = ""
+    api_domains: Tuple[str, ...] = ()
+    image_domains: Tuple[str, ...] = ()
+    api_key_env_var: Optional[str] = None
+    recovery_priority: int = 100
+    provenance_rule: Optional[MuseumProvenanceRule] = None
+
+    def is_configured(self) -> bool:
+        """Return True unless this adapter requires an optional API key that is unset."""
+        if not self.api_key_env_var:
+            return True
+        from ...config import config
+
+        val = getattr(config, self.api_key_env_var, None)
+        if val is None:
+            val = os.getenv(self.api_key_env_var)
+        return bool(str(val or "").strip())
+
+    def get_provenance_rule(self) -> Optional[MuseumProvenanceRule]:
+        """Return the declarative provenance matching rule for this library, if any."""
+        return self.provenance_rule
 
     def to_museum_spec(self, default_keywords: Optional[Sequence[str]] = None) -> Dict[str, Any]:
         """Serialize museum metadata for `/admin/discovery/museums`."""

@@ -13,27 +13,28 @@ from urllib.parse import urlparse
 
 from ...logger import app_logger
 from ...url_validator import is_safe_image_url
+from ..worker_depiction_scorer import interleave_keyword_buckets, prepare_worker_keywords
 from .base import (
     MAX_PAGES_PER_KEYWORD,
     BaseMuseumAdapter,
     ExistingArtifactIndex,
     ProgressCallback,
-    _apply_worker_score,
+    TransientApiLagError,
     _clean_text,
     _coerce_float,
     _dates_overlap,
-    _emit_progress,
-    _finalize_candidate,
-    _finalize_ranked_pool,
-    _matches_location,
-    _parse_location_terms,
     _request_json,
     _sanitize_https_url,
+    build_scored_candidate,
     filter_unique_safe_urls,
+    format_dimensions_cm,
+    format_year_span,
     infer_completeness,
+    iterate_with_lag_deferral,
     strip_html,
 )
-from ..worker_depiction_scorer import interleave_keyword_buckets, prepare_worker_keywords
+from .provenance import MuseumProvenanceRule
+from .rest_bases import DiscoveryRunState, RecordStub
 
 
 class WikidataCollectionAdapter(BaseMuseumAdapter):
@@ -45,6 +46,30 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
     collection_qids: Tuple[str, ...] = ()
     source_prefix: str = "WD"
     preferred_url_domains: Tuple[str, ...] = ()
+    api_domains: Tuple[str, ...] = ("www.wikidata.org", "commons.wikimedia.org")
+    image_domains: Tuple[str, ...] = ("upload.wikimedia.org",)
+    provenance_url_patterns: Tuple[re.Pattern, ...] = ()
+    location_substrings: Tuple[str, ...] = ()
+
+    def get_provenance_rule(self) -> Optional[MuseumProvenanceRule]:
+        if self.provenance_rule is not None:
+            return self.provenance_rule
+        prefix_pat = re.escape(self.source_prefix)
+        url_patterns = self.provenance_url_patterns
+        if not url_patterns and self.preferred_url_domains:
+            url_patterns = tuple(
+                re.compile(rf"{re.escape(domain)}/.+?/([^/?#]+)$", re.IGNORECASE)
+                for domain in self.preferred_url_domains
+            )
+        loc_subs = self.location_substrings or (self.museum_name.lower(),)
+        return MuseumProvenanceRule(
+            museum_id=self.museum_id,
+            url_patterns=url_patterns,
+            source_id_patterns=(re.compile(rf"\b{prefix_pat}\s+(Q\d+)\b", re.IGNORECASE),),
+            inventory_patterns=(re.compile(rf"^{prefix_pat}-(Q\d+)$", re.IGNORECASE),),
+            uppercase_source_id=True,
+            location_substrings=loc_subs,
+        )
 
     EXCLUDED_INSTANCE_QIDS = frozenset({
         "Q5",         # human
@@ -195,13 +220,7 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
 
     @staticmethod
     def _format_year_span(start: int, end: int) -> str:
-        if start == end:
-            return f"{abs(start)} BCE" if start < 0 else f"{start} CE"
-        if start < 0 and end < 0:
-            return f"{abs(start)}–{abs(end)} BCE"
-        if start < 0 <= end:
-            return f"{abs(start)} BCE–{end} CE"
-        return f"{start}–{end} CE"
+        return format_year_span(start, end)
 
     @classmethod
     def _parse_dates(cls, claims: Dict[str, Any]) -> Tuple[Optional[int], Optional[int], str]:
@@ -476,53 +495,46 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
         location: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int, int, int, int]:
         collection_clause = self._build_collection_clause()
-        candidates: List[Dict[str, Any]] = []
-        pool: List[Dict[str, Any]] = []
-        fetched_count = 0
-        duplicates_skipped = 0
-        rejected_skipped = 0
-        filtered_non_worker = 0
         worker_focused = search_mode == "worker_depictions"
-        location_terms = _parse_location_terms(location)
+        detail_cap = min(limit * 5, 60) if worker_focused else min(limit * 4, 40)
+        pool_cap = min(limit * 4, detail_cap) if worker_focused else limit
+        state = DiscoveryRunState(
+            adapter=self,
+            limit=limit,
+            index=index,
+            progress_callback=progress_callback,
+            search_mode=search_mode,
+            min_worker_score=min_worker_score,
+            location=location,
+            pool_cap=pool_cap,
+        )
         safe_loc_suffix = ""
-        if len(location_terms) == 1:
-            cleaned_loc = self._sanitize_search_term(location_terms[0])
+        if len(state.location_terms) == 1:
+            cleaned_loc = self._sanitize_search_term(state.location_terms[0])
             if cleaned_loc:
                 safe_loc_suffix = f" {cleaned_loc}"
 
         queued_qids: List[Tuple[str, str]] = []
         seen_qids: Set[str] = set()
-        detail_cap = min(limit * 5, 50) if worker_focused else min(limit * 4, 40)
         page_limit = min(limit * 3, 50)
 
         def _collect_wd_buckets(kw_list: List[str], *, require_depicts: bool, idx_offset: int, total_q: int, remaining_cap: int) -> List[List[Tuple[str, str]]]:
-            nonlocal fetched_count, duplicates_skipped, rejected_skipped
-            buckets: List[List[Tuple[str, str]]] = []
+            buckets_by_kw: Dict[str, List[Tuple[str, str]]] = {}
             collected = 0
             depicts_clause = " haswbstatement:P180" if require_depicts else ""
-            for offset_idx, kw in enumerate(kw_list, start=1):
-                if cancel_event and cancel_event.is_set():
-                    break
+
+            def _on_kw_defer(kw: str, offset_idx: int, _total: int, exc: TransientApiLagError, attempt: int) -> None:
+                state.emit_keyword_deferred(kw, idx_offset + offset_idx, total_q, exc, attempt)
+
+            def _collect_kw(kw: str, offset_idx: int, _total: int) -> bool:
+                nonlocal collected
                 if collected >= remaining_cap:
-                    break
+                    return True
                 safe_kw = self._sanitize_search_term(kw)
                 if not safe_kw:
-                    continue
-                _emit_progress(progress_callback, {
-                    "type": "keyword_searching",
-                    "museum_id": self.museum_id,
-                    "museum_name": self.museum_name,
-                    "keyword": kw,
-                    "keyword_index": idx_offset + offset_idx,
-                    "total_keywords": total_q,
-                    "fetched_count": fetched_count,
-                    "new_count": len(pool) if worker_focused else len(candidates),
-                    "duplicates_skipped": duplicates_skipped,
-                    "rejected_skipped": rejected_skipped,
-                    "filtered_non_worker": filtered_non_worker,
-                    "message": f'{self.museum_name}: searching "{kw}" ({idx_offset + offset_idx}/{total_q})',
-                })
-                bucket: List[Tuple[str, str]] = []
+                    return False
+                state.emit_keyword_searching(kw, idx_offset + offset_idx, total_q)
+                bucket = buckets_by_kw.setdefault(kw, [])
                 for page in range(MAX_PAGES_PER_KEYWORD):
                     stop_bucket = False
                     if cancel_event and cancel_event.is_set():
@@ -542,6 +554,7 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
                             "format": "json",
                         },
                         timeout=10,
+                        defer_on_lag=True,
                     ) or {}
                     hits = (data.get("query") or {}).get("search") or []
                     unseen_on_page = 0
@@ -551,15 +564,7 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
                             continue
                         unseen_on_page += 1
                         seen_qids.add(qid)
-                        reason = index.match_reason(
-                            museum_id=self.museum_id,
-                            source_record_id=qid,
-                        )
-                        if reason is not None:
-                            fetched_count += 1
-                            duplicates_skipped += 1
-                            if reason == "rejected":
-                                rejected_skipped += 1
+                        if state.is_id_duplicate_or_rejected(qid):
                             continue
                         bucket.append((qid, kw))
                         collected += 1
@@ -568,12 +573,18 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
                             break
                     if stop_bucket or len(hits) < page_limit or unseen_on_page == 0:
                         break
-                if bucket:
-                    buckets.append(bucket)
-            return buckets
+                return collected >= remaining_cap
+
+            iterate_with_lag_deferral(
+                kw_list,
+                _collect_kw,
+                cancel_event=cancel_event,
+                on_defer=_on_kw_defer,
+            )
+            return [buckets_by_kw[k] for k in kw_list if buckets_by_kw.get(k)]
 
         if worker_focused:
-            search_keywords = prepare_worker_keywords(keywords, worker_focused=True)[:12]
+            search_keywords = prepare_worker_keywords(keywords, worker_focused=True)
             depicts_buckets = _collect_wd_buckets(
                 search_keywords,
                 require_depicts=True,
@@ -606,7 +617,7 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
                     break
 
         if not queued_qids or (cancel_event and cancel_event.is_set()):
-            return candidates, fetched_count, duplicates_skipped, rejected_skipped, filtered_non_worker
+            return state.finalize()
 
         entities = self._fetch_entities([qid for qid, _ in queued_qids])
         ref_qids: Set[str] = set()
@@ -628,29 +639,16 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
         commons_images = self._resolve_commons_images(image_filenames) if image_filenames else {}
 
         detail_total = len(queued_qids)
-        pool_cap = min(limit * 2, detail_cap) if worker_focused else limit
         for detail_idx, (qid, matched_kw) in enumerate(queued_qids, start=1):
             if cancel_event and cancel_event.is_set():
                 break
-            if (len(pool) if worker_focused else len(candidates)) >= pool_cap:
+            if state.reached_cap():
                 break
-            _emit_progress(progress_callback, {
-                "type": "detail_fetching",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "detail_index": detail_idx,
-                "detail_total": detail_total,
-                "fetched_count": fetched_count,
-                "new_count": len(pool) if worker_focused else len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f"{self.museum_name}: inspecting record {detail_idx} of {detail_total}...",
-            })
+            state.emit_detail_fetching(detail_idx, detail_total)
             ent = entities.get(qid)
             if not ent:
                 continue
-            fetched_count += 1
+            state.fetched_count += 1
             claims = ent.get("claims") or {}
 
             instance_qids = [
@@ -673,19 +671,16 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
             )
             title = en_label or first_type_label or "Untitled Artifact"
 
-            reason = index.match_reason(
-                museum_id=self.museum_id,
-                inventory_number=inv,
+            stub = RecordStub(
                 source_record_id=qid,
+                item_start=item_start,
+                item_end=item_end,
+                inventory_number=inv,
                 external_url=ext_url,
-                object_type=title,
-                present_location=self.present_location,
+                title=title,
                 date_display=date_disp,
             )
-            if reason is not None:
-                duplicates_skipped += 1
-                if reason == "rejected":
-                    rejected_skipped += 1
+            if state.is_duplicate_or_rejected(stub):
                 continue
 
             parsed = self._parse_record(
@@ -701,57 +696,9 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
                 label_map=label_map,
                 commons_images=commons_images,
             )
-            if not parsed["images"]:
-                continue
-            if location_terms and not _matches_location(parsed, location):
-                continue
+            state.accept_candidate(parsed, source_record_id=qid, matched_kw=matched_kw)
 
-            if worker_focused:
-                if parsed.get("worker_relevance_score", 0) < min_worker_score:
-                    filtered_non_worker += 1
-                    continue
-                pool.append(parsed)
-                continue
-
-            index.register(
-                museum_id=self.museum_id,
-                inventory_number=parsed.get("inventory_number"),
-                source_record_id=qid,
-                external_url=parsed.get("external_url"),
-                object_type=parsed.get("object_type"),
-                present_location=parsed.get("present_location"),
-                date_display=parsed.get("date_display"),
-            )
-            candidates.append(parsed)
-            _emit_progress(progress_callback, {
-                "type": "candidate_found",
-                "museum_id": self.museum_id,
-                "museum_name": self.museum_name,
-                "object_type": parsed["object_type"],
-                "matched_keyword": matched_kw,
-                "fetched_count": fetched_count,
-                "new_count": len(candidates),
-                "duplicates_skipped": duplicates_skipped,
-                "rejected_skipped": rejected_skipped,
-                "filtered_non_worker": filtered_non_worker,
-                "message": f'Found "{parsed["object_type"]}" at {self.museum_name}',
-            })
-
-        if worker_focused:
-            candidates = _finalize_ranked_pool(
-                pool,
-                limit=limit,
-                index=index,
-                progress_callback=progress_callback,
-                museum_id=self.museum_id,
-                museum_name=self.museum_name,
-                fetched_count=fetched_count,
-                duplicates_skipped=duplicates_skipped,
-                rejected_skipped=rejected_skipped,
-                filtered_non_worker=filtered_non_worker,
-            )
-
-        return candidates, fetched_count, duplicates_skipped, rejected_skipped, filtered_non_worker
+        return state.finalize()
 
     @classmethod
     def _extract_inventory_number(cls, claims: Dict[str, Any], qid: str) -> str:
@@ -830,14 +777,7 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
         height = self._extract_quantity_cm(claims, "P2048")
         width = self._extract_quantity_cm(claims, "P2049") or self._extract_quantity_cm(claims, "P2386")
         depth = self._extract_quantity_cm(claims, "P2610") or self._extract_quantity_cm(claims, "P2043")
-        dim_parts = []
-        if height is not None:
-            dim_parts.append(f"H. {height:g} cm")
-        if width is not None:
-            dim_parts.append(f"W. {width:g} cm")
-        if depth is not None:
-            dim_parts.append(f"D. {depth:g} cm")
-        dimensions_display = _clean_text(", ".join(dim_parts), max_len=255)
+        dimensions_display = format_dimensions_cm(height, width, depth)
         weight = self._extract_weight(claims)
 
         lat: Optional[float] = None
@@ -923,42 +863,36 @@ class WikidataCollectionAdapter(BaseMuseumAdapter):
             + [matched_kw]
         )
 
-        candidate = _finalize_candidate({
-            "museum_id": self.museum_id,
-            "museum_name": self.museum_name,
-            "source_record_id": qid,
-            "matched_keyword": matched_kw,
-            "object_type": title[:255],
-            "material": material,
-            "findspot": findspot,
-            "production_location": production_location,
-            "present_location": self.present_location,
-            "latitude": lat,
-            "longitude": lon,
-            "inventory_number": inv,
-            "description": description,
-            "date_display": date_disp,
-            "date_start": item_start if item_start is not None else item_end or 0,
-            "date_end": item_end if item_end is not None else item_start or 0,
-            "date_basis": date_basis,
-            "width": width,
-            "height": height,
-            "depth": depth,
-            "unit": "cm",
-            "dimensions_display": dimensions_display,
-            "weight": weight,
-            "completeness": infer_completeness(title, description),
-            "inscription_present": inscription_present,
-            "inscription_1": inscr_list[0] if len(inscr_list) > 0 else None,
-            "inscription_2": inscr_list[1] if len(inscr_list) > 1 else None,
-            "object_group": object_group,
-            "publications": publications,
-            "external_url": ext_url,
-            "tags": tags,
-            "images": images,
-        })
-        return _apply_worker_score(
-            candidate,
+        return build_scored_candidate(
+            self,
+            source_record_id=qid,
+            matched_keyword=matched_kw,
+            object_type=title,
+            date_display=date_disp,
+            item_start=item_start,
+            item_end=item_end,
+            images=images,
+            inventory_number=inv,
+            material=material,
+            findspot=findspot,
+            production_location=production_location,
+            latitude=lat,
+            longitude=lon,
+            description=description,
+            date_basis=date_basis,
+            width=width,
+            height=height,
+            depth=depth,
+            dimensions_display=dimensions_display,
+            weight=weight,
+            completeness=infer_completeness(title, description),
+            inscription_present=inscription_present,
+            inscription_1=inscr_list[0] if len(inscr_list) > 0 else None,
+            inscription_2=inscr_list[1] if len(inscr_list) > 1 else None,
+            object_group=object_group,
+            publications=publications,
+            external_url=ext_url,
+            tags=tags,
             subject_tags=depicts_labels + main_subject_labels,
             object_name=", ".join(type_labels) if type_labels else None,
         )
