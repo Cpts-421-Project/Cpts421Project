@@ -1526,4 +1526,37 @@ describe('DiscoveryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear Location Filter' }));
     expect(screen.getByText('Unprovenanced Vessel')).toBeInTheDocument();
   });
+
+  it('reduceDiscoveryProgress_handlesKeywordAndMuseumDeferredEventsCleanly', () => {
+    // Arrange
+    const initial = createInitialProgressState(['cma', 'aic'], MOCK_MUSEUMS, 2);
+    const started = reduceDiscoveryProgress(initial, {
+      type: 'museum_started',
+      museum_id: 'cma',
+      museum_name: 'Cleveland Museum of Art',
+      message: 'Connecting to Cleveland Museum of Art (1/2)...',
+    });
+
+    // Act 1: keyword_deferred updates stage while keeping searching status
+    const afterKwDefer = reduceDiscoveryProgress(started, {
+      type: 'keyword_deferred',
+      museum_id: 'cma',
+      keyword: 'baker',
+      message: 'Cleveland Museum of Art: "baker" lagging/rate-limited — moving on and retrying later',
+    });
+
+    // Act 2: museum_deferred returns museum to queued and logs milestone
+    const afterMuseumDefer = reduceDiscoveryProgress(afterKwDefer, {
+      type: 'museum_deferred',
+      museum_id: 'cma',
+      message: 'Cleveland Museum of Art is lagging or rate-limited — moving to next museum and retrying later...',
+    });
+
+    // Assert
+    expect(afterKwDefer.museums[0].status).toBe('searching');
+    expect(afterKwDefer.museums[0].currentStage).toMatch(/"baker" lagging/);
+    expect(afterMuseumDefer.museums[0].status).toBe('queued');
+    expect(afterMuseumDefer.museums[0].currentStage).toMatch(/Deferred — retrying after other museums/i);
+    expect(afterMuseumDefer.activityLog[0].type).toBe('museum_deferred');
+  });
 });

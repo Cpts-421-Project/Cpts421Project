@@ -5,11 +5,14 @@ import { useAuth } from '../contexts/AuthContext';
 import ImageLightbox from '../components/ImageLightbox';
 import ReviewShortcutKey from '../components/ReviewShortcutKey';
 
-const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk|britishmuseum\.org|wikidata\.org|museoarcheologiconapoli\.it|museivaticani\.va|louvre\.fr|ashmolean\.org|museicapitolini\.org|edh\.ub\.uni-heidelberg\.de|edh-www\.adw\.uni-heidelberg\.de|arachne\.dainst\.org)/i;
-const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A |BM |MANN |VAT |LOUVRE |ASH |CAP |EDH |Arachne )/i;
+const MUSEUM_PROVENANCE_URL_RE = /(metmuseum\.org|clevelandart\.org|artic\.edu|vam\.ac\.uk|britishmuseum\.org|wikidata\.org|mann-napoli\.it|museoarcheologiconapoli\.it|museivaticani\.va|vatican\.va|louvre\.fr|ashmolean\.org|museicapitolini\.org|edh\.ub\.uni-heidelberg\.de|edh-www\.adw\.uni-heidelberg\.de|arachne\.dainst\.org)/i;
+const MUSEUM_SOURCE_ID_RE = /^(Met Object ID|CMA |AIC |V&A |BM |MANN |VAT |LOUVRE |ASHM? |CAP |EDH |Arachne )/i;
 
 const hasMuseumProvenance = (obj) => {
     if (!obj) return false;
+    if (typeof obj.museum_id === 'string' && obj.museum_id.trim() !== '') {
+        return true;
+    }
     if (obj.external_url && MUSEUM_PROVENANCE_URL_RE.test(obj.external_url)) {
         return true;
     }
@@ -71,6 +74,20 @@ const formatInscriptionSummary = (obj) => {
     return '';
 };
 
+const buildInitialFormValues = (obj) => ({
+    object_type: obj.object_type || '',
+    material: obj.material || '',
+    findspot: obj.findspot || '',
+    present_location: obj.present_location || '',
+    date_display: obj.date_display || '',
+    date_start: obj.date_start ?? 0,
+    date_end: obj.date_end ?? 0,
+    inventory_number: obj.inventory_number || '',
+    description: obj.description || '',
+    latitude: obj.latitude ?? '',
+    longitude: obj.longitude ?? '',
+});
+
 const ReviewPage = () => {
     const navigate = useNavigate();
     const { isAdmin } = useAuth();
@@ -90,9 +107,10 @@ const ReviewPage = () => {
 
     const mainRef = useRef(null);
     const attemptedRecoveryRef = useRef(new Set());
+    const keyDownHandlerRef = useRef(null);
 
-    // Form fields for currently viewed artifact
-    const [formData, setFormData] = useState(null);
+    // Keyed draft form values for the currently viewed artifact
+    const [draftState, setDraftState] = useState({ key: null, values: null });
 
     // Undo stack for session
     const [undoStack, setUndoStack] = useState([]);
@@ -125,29 +143,13 @@ const ReviewPage = () => {
 
     const currentObj = currentIndex < pendingArtifacts.length ? pendingArtifacts[currentIndex] : null;
     const currentObjId = currentObj?.id ?? null;
+    const currentDraftKey = currentObjId !== null ? `${queueVersion}:${currentObjId}` : null;
+    const formData = currentObj
+        ? (draftState.key === currentDraftKey ? draftState.values : buildInitialFormValues(currentObj))
+        : null;
 
     useEffect(() => {
         mainRef.current?.scrollTo?.({ top: 0 });
-        if (currentObj) {
-            setFormData({
-                object_type: currentObj.object_type || '',
-                material: currentObj.material || '',
-                findspot: currentObj.findspot || '',
-                present_location: currentObj.present_location || '',
-                date_display: currentObj.date_display || '',
-                date_start: currentObj.date_start ?? 0,
-                date_end: currentObj.date_end ?? 0,
-                inventory_number: currentObj.inventory_number || '',
-                description: currentObj.description || '',
-                latitude: currentObj.latitude ?? '',
-                longitude: currentObj.longitude ?? ''
-            });
-        } else {
-            setFormData(null);
-        }
-        // Only re-initialize form fields when switching items or reloading the queue,
-        // so background image recovery does not overwrite in-progress edits.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentObjId, queueVersion]);
 
     const recoverImagesForObject = useCallback(async (obj) => {
@@ -258,109 +260,105 @@ const ReviewPage = () => {
     const isComplete = currentIndex >= pendingArtifacts.length;
     const currentImages = currentObj?.images || [];
 
+    keyDownHandlerRef.current = (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) {
+            return;
+        }
+        if (e.isComposing || e.keyCode === 229 || e.repeat) {
+            return;
+        }
+
+        const target = e.target;
+        if (
+            ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) ||
+            target?.isContentEditable
+        ) {
+            if (e.key === 'Escape') {
+                target.blur?.();
+            }
+            return;
+        }
+
+        if (lightboxOpen) {
+            return;
+        }
+
+        if (e.key === '?') {
+            e.preventDefault();
+            setShortcutsOpen((prev) => !prev);
+            return;
+        }
+
+        if (shortcutsOpen) {
+            return;
+        }
+
+        if (
+            typeof target?.closest === 'function' &&
+            target.closest('button, a, summary') &&
+            (e.code === 'Space' || e.code === 'Enter')
+        ) {
+            return;
+        }
+
+        const key = (e.key || '').toLowerCase();
+
+        if (key === 'u') {
+            if (undoStack.length > 0 && !processing) {
+                e.preventDefault();
+                handleUndo(undoStack[0]);
+            }
+            return;
+        }
+
+        if (e.key === 'ArrowLeft' || key === 'p') {
+            if (currentIndex > 0 && !processing) {
+                e.preventDefault();
+                setCurrentIndex((prev) => Math.max(0, prev - 1));
+            }
+            return;
+        }
+
+        if (isComplete) {
+            return;
+        }
+
+        if (e.code === 'Space' || key === 'a') {
+            e.preventDefault();
+            processAction('accept');
+        } else if (e.code === 'Delete' || e.code === 'Backspace' || key === 'd') {
+            e.preventDefault();
+            processAction('deny');
+        } else if (e.code === 'Enter' || key === 's' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            processAction('skip');
+        } else if (key === 'z' && currentImages.length > 0) {
+            e.preventDefault();
+            const firstValidIdx = currentImages.findIndex((img, idx) => {
+                const url = (img?.file_url || '').trim();
+                return url !== '' && !failedImageKeys[getImageRenderKey(currentObj.id, img, idx)];
+            });
+            setLightboxIndex(firstValidIdx >= 0 ? firstValidIdx : 0);
+            setLightboxOpen(true);
+        }
+    };
+
     useEffect(() => {
-        const handleKeyDown = (e) => {
-            if (e.ctrlKey || e.metaKey || e.altKey) {
-                return;
-            }
-            if (e.isComposing || e.keyCode === 229 || e.repeat) {
-                return;
-            }
-
-            const target = e.target;
-            if (
-                ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) ||
-                target?.isContentEditable
-            ) {
-                if (e.key === 'Escape') {
-                    target.blur?.();
-                }
-                return;
-            }
-
-            if (lightboxOpen) {
-                return;
-            }
-
-            if (e.key === '?') {
-                e.preventDefault();
-                setShortcutsOpen((prev) => !prev);
-                return;
-            }
-
-            if (shortcutsOpen) {
-                return;
-            }
-
-            if (
-                typeof target?.closest === 'function' &&
-                target.closest('button, a, summary') &&
-                (e.code === 'Space' || e.code === 'Enter')
-            ) {
-                return;
-            }
-
-            const key = (e.key || '').toLowerCase();
-
-            if (key === 'u') {
-                if (undoStack.length > 0 && !processing) {
-                    e.preventDefault();
-                    handleUndo(undoStack[0]);
-                }
-                return;
-            }
-
-            if (e.key === 'ArrowLeft' || key === 'p') {
-                if (currentIndex > 0 && !processing) {
-                    e.preventDefault();
-                    setCurrentIndex((prev) => Math.max(0, prev - 1));
-                }
-                return;
-            }
-
-            if (isComplete) {
-                return;
-            }
-
-            if (e.code === 'Space' || key === 'a') {
-                e.preventDefault();
-                processAction('accept');
-            } else if (e.code === 'Delete' || e.code === 'Backspace' || key === 'd') {
-                e.preventDefault();
-                processAction('deny');
-            } else if (e.code === 'Enter' || key === 's' || e.key === 'ArrowRight') {
-                e.preventDefault();
-                processAction('skip');
-            } else if (key === 'z' && currentImages.length > 0) {
-                e.preventDefault();
-                const firstValidIdx = currentImages.findIndex((img, idx) => {
-                    const url = (img?.file_url || '').trim();
-                    return url !== '' && !failedImageKeys[getImageRenderKey(currentObj.id, img, idx)];
-                });
-                setLightboxIndex(firstValidIdx >= 0 ? firstValidIdx : 0);
-                setLightboxOpen(true);
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [
-        processAction,
-        handleUndo,
-        lightboxOpen,
-        shortcutsOpen,
-        undoStack,
-        processing,
-        currentIndex,
-        isComplete,
-        currentImages,
-        currentObj,
-        failedImageKeys,
-    ]);
+        const onKeyDown = (e) => keyDownHandlerRef.current?.(e);
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, []);
 
     const handleChange = (e) => {
+        if (!currentObj) return;
         const { name, value } = e.target;
-        setFormData((prev) => ({ ...prev, [name]: value }));
+        setDraftState((prev) => {
+            const base = prev.key === currentDraftKey ? prev.values : buildInitialFormValues(currentObj);
+            return {
+                key: currentDraftKey,
+                values: { ...base, [name]: value },
+            };
+        });
     };
 
     const handleImageError = (imgKey) => {

@@ -18,6 +18,7 @@ from .ingestion_utils import (
     reset_sequences,
     get_or_create_source,
     get_or_create_tag,
+    load_keywords,
     retro_cache_existing_images,
     create_object_safe,
     add_image_to_object,
@@ -31,13 +32,7 @@ MET_OBJECT_URL = "https://collectionapi.metmuseum.org/public/collection/v1/objec
 
 def _load_keywords() -> list:
     """Load search keywords from the keywords file."""
-    keywords_path = os.path.join(os.path.dirname(__file__), "keywords")
-    try:
-        with open(keywords_path, "r") as f:
-            return [line.strip() for line in f if line.strip()]
-    except FileNotFoundError:
-        logger.warning("Could not find %s, falling back to empty list.", keywords_path)
-        return []
+    return load_keywords(os.path.join(os.path.dirname(__file__), "keywords"))
 
 
 def _search_object_ids(queries: list) -> set:

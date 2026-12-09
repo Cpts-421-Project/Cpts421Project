@@ -4,6 +4,7 @@ export const MAX_ACTIVITY_LOG = 20;
 
 const TERMINAL_MILESTONES = new Set([
     'museum_started',
+    'museum_deferred',
     'candidate_found',
     'museum_completed',
     'complete',
@@ -148,6 +149,27 @@ export function reduceDiscoveryProgress(prev, event) {
                 nextMuseums[idx].filtered_non_worker = event.filtered_non_worker ?? nextMuseums[idx].filtered_non_worker;
                 // Reserve upper portion for record inspection when adapters enter detail phase
                 nextMuseums[idx].progressFraction = Math.max(nextMuseums[idx].progressFraction, 0.08 + kwRatio * 0.55);
+            }
+            break;
+        }
+        case 'keyword_deferred': {
+            nextPhase = 'searching';
+            currentMuseumId = event.museum_id;
+            const idx = findMuseumIndex(event.museum_id);
+            if (idx >= 0) {
+                nextMuseums[idx].status = 'searching';
+                nextMuseums[idx].currentStage = event.keyword
+                    ? `"${event.keyword}" lagging — retrying after other keywords...`
+                    : 'Lagging — retrying after other keywords...';
+            }
+            break;
+        }
+        case 'museum_deferred': {
+            nextPhase = 'searching';
+            const idx = findMuseumIndex(event.museum_id);
+            if (idx >= 0) {
+                nextMuseums[idx].status = 'queued';
+                nextMuseums[idx].currentStage = 'Deferred — retrying after other museums...';
             }
             break;
         }
